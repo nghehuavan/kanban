@@ -1,5 +1,5 @@
 // One task: a tab per step with its final result and run log, and the actions of the current step
-import { STEPS, STEP_NAMES } from './state.js';
+import { S, STEPS, STEP_NAMES, byId } from './state.js';
 import { $, el, icon, api, autoGrow, md, withLoading, askConfirm } from './ui.js';
 import * as actions from './actions.js';
 import { setComposer, composerBody, clearComposer } from './composer.js';
@@ -53,7 +53,7 @@ function renderStep(row) {
   const state = actions.stateOf(row);
   $('#step-meta').replaceChildren(
     el('span', { class: `state c-${state.key}` }, state.icon ? icon(state.icon) : null, state.label),
-    ...(row.run_count ? [el('span', {}, row.agent_name), el('span', {}, row.brain_name), el('span', {}, `Runs: ${row.run_count}`)] : []));
+    ...(row.run_count ? [el('span', {}, row.brain_name), el('span', {}, `Runs: ${row.run_count}`)] : []));
   const result = $('#step-result');
   result.classList.toggle('hidden', !row.result);
   if (row.result) {
@@ -107,6 +107,7 @@ function renderActions() {
   else {
     if (can.returnTo.length) nodes.push(returnControl(failed || task.step === 'done', button));
     nodes.push(el('span', { class: 'spacer' }));
+    if (can.run) nodes.push(brainControl());
     if (can.stop) nodes.push(button('Stop', 'stop', 'is-danger is-outlined', () => actions.stop(task).then(() => undefined)));
     if (can.run) nodes.push(button(actions.runLabel(task), 'play', can.next || can.reply || failed ? '' : 'is-link', (body) => actions.run(task, body)));
     if (can.reply) nodes.push(button('Reply', 'send', 'is-link', (body) => actions.reply(task, body)));
@@ -122,6 +123,17 @@ function renderActions() {
     if (can.reply) submit(null, (body) => actions.reply(task, body));
     else if (can.run) submit(null, (body) => actions.run(task, body));
   } });
+}
+/** Brain of the current step: the one of the project, or another one for this task only */
+function brainControl() {
+  const { id, step } = task;
+  const usual = byId(S.brains, byId(S.projects, task.project_id)?.steps[step].brain_id);
+  const select = el('select', { 'aria-label': `Brain for ${STEP_NAMES[step]}`, onchange: () => {
+    select.disabled = true; // the panel is drawn again when the server confirms
+    api('PUT', `/api/tasks/${id}/brain`, { step, brain_id: Number(select.value) || null }).catch(() => render());
+  } }, el('option', { value: '' }, `${usual?.name ?? 'Project brain'} (project)`),
+  S.brains.filter((b) => b.id !== usual?.id || b.id === task.brain_id).map((b) => el('option', { value: b.id, selected: b.id === task.brain_id }, b.name)));
+  return el('div', { class: 'select is-small', title: 'Brain for this step of this task' }, select);
 }
 /** "Return to Coding", with a choice when several earlier steps are possible */
 function returnControl(main, button) {

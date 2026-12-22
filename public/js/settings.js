@@ -1,7 +1,7 @@
-// Editors for AI agents, skills and AI brains: item list on the left, form on the right
-import { S, STEPS, STEP_NAMES, reload, reloadAll } from './state.js';
+// Editors for skills and AI brains: item list on the left, form on the right
+import { S, STEP_NAMES, reload, reloadAll, stepsWith } from './state.js';
 import { $, el, icon, api, field, autoGrow, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter, fold } from './ui.js';
-import { skillPicker, groupOptions, groupIcon } from './skill-picker.js';
+import { groupOptions, groupIcon } from './skill-picker.js';
 import { brainForm } from './brain-form.js';
 
 /**
@@ -126,37 +126,6 @@ async function settingsChanged() {
   document.dispatchEvent(new Event('settings-changed'));
 }
 
-// ---- AI agents ----
-export const openAgents = () => openEditor({
-  title: 'AI Agents', noun: 'Agent', key: 'agents', url: '/api/agents',
-  blank: () => ({ name: '', step: 'plan', brain_id: S.brains[0]?.id, prompt: '', skill_ids: [] }),
-  sections: () => STEPS.map((step) => ({ name: STEP_NAMES[step], has: (a) => a.step === step })),
-  form: agentForm,
-});
-function agentForm(a) {
-  const name = el('input', { value: a.name, placeholder: 'e.g. Laravel Coder' });
-  const step = el('select', {}, STEPS.map((s) => el('option', { value: s, selected: s === a.step }, STEP_NAMES[s])));
-  const brain = el('select', {}, S.brains.map((b) => el('option', { value: b.id, selected: b.id === a.brain_id }, b.auto_approve ? `${b.name} (auto-approve)` : b.name)));
-  const prompt = el('textarea', { rows: 6, placeholder: 'Who the agent is and how it should work…' }, a.prompt);
-  prompt.addEventListener('input', () => autoGrow(prompt));
-  const skills = skillPicker(a.skill_ids, { help: 'Sent together with the skills of the project. A skill chosen in both is sent once.' });
-  const nameField = requiredField('Name', name, 'Name is required');
-  return {
-    form: el('form', { class: 'form-stack', novalidate: true },
-      nameField.node,
-      el('div', { class: 'form-grid' }, field('Step', step), field('Brain', brain)),
-      field('Prompt', prompt, { extra: el('p', { class: 'help' }, 'The duty of the step is added automatically. Changes apply from the next run.') }),
-      skills.node,
-      submitOnEnter()),
-    focus: name,
-    label: () => name.value.trim(),
-    sub: () => brain.selectedOptions[0]?.textContent,
-    body: () => ({ name: name.value, step: step.value, brain_id: Number(brain.value), prompt: prompt.value, skill_ids: skills.ids() }),
-    validate: nameField.validate,
-    shown: () => { autoGrow(prompt); skills.refresh(); },
-  };
-}
-
 // ---- Skills ----
 export const openSkills = () => openEditor({
   title: 'Skills', noun: 'Skill', key: 'skills', url: '/api/skills',
@@ -169,8 +138,8 @@ export const openSkills = () => openEditor({
   })),
   form: skillForm,
   deleteNote: (skill) => {
-    const names = [...S.agents, ...S.projects].filter((x) => x.skill_ids.includes(skill.id)).map((x) => x.name);
-    return names.length ? `It will be removed from ${names.length}: ${names.join(', ')}.` : '';
+    const uses = S.projects.map((p) => [p.name, stepsWith(p, (s) => s.skill_ids.includes(skill.id))]).filter(([, steps]) => steps.length);
+    return uses.length ? `It will be removed from ${uses.map(([name, steps]) => `${name} (${steps.map((s) => STEP_NAMES[s]).join(', ')})`).join(', ')}.` : '';
   },
 });
 function skillForm(k) {
@@ -213,4 +182,5 @@ export const openBrains = () => openEditor({
   title: 'AI Brains', noun: 'Brain', key: 'brains', url: '/api/brains',
   blank: () => ({ name: '', type: 'claude', command: 'claude', model: 'opus', effort: '', extra_args: '', auto_approve: 0 }),
   form: brainForm,
+  deleteNote: () => 'Tasks that chose it will use the brain of their project.',
 });

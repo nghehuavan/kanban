@@ -1,6 +1,6 @@
 # AI Kanban
 
-A Kanban board where every task goes through **Plan → Coding → Review → Test → Done**. Each step has its own AI agent (Claude CLI or Antigravity CLI), and you decide when to run a step and when to move on.
+A Kanban board where every task goes through **Plan → Coding → Review → Test → Done**. Each step runs an AI agent CLI (Claude CLI or Antigravity CLI) with its own rules, skills and model, and you decide when to run a step and when to move on.
 
 ## Getting started
 
@@ -40,19 +40,21 @@ Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PA
 
 | Item | What it is |
 | --- | --- |
-| AI Agents | Name, step, brain, prompt and skills. One agent per step is included |
-| Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added anywhere skills are chosen |
+| Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added in **Skills** or in the project form |
 | AI Brains | CLI, model, effort, command, extra arguments and permissions |
-| Project | Folder, four agents (one per step), skills and a prompt for every agent |
+| Project | Folder, a prompt for every step, and the brain and skills of each step |
+| Task | Can use another brain for one of its steps: choose it next to **Run** |
 
-An agent receives its own skills plus the project's skills. A skill chosen in both places is sent once.
+A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them, or copy the brains and skills of another project.
+
+Each step also has fixed rules in `server/step-rules.js`, e.g. Plan and Review do not change files. When instructions disagree: your messages in the task > step rules > project prompt > skills.
 
 ## Permissions
 
 Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on a brain is off by default:
 
 - **Off**: the CLI's own settings decide. Coding and Test may be refused when they edit files or run commands; the run log says what was refused.
-- **On**: every agent using that brain works without any permission check. To limit it, create two brains and give the approved one only to the agents that need it.
+- **On**: every step using that brain works without any permission check. To limit it, create two brains and use the approved one only for the steps that need it.
 
 "Do not change files" for Plan and Review is an instruction, not a lock.
 
@@ -80,7 +82,8 @@ server/engine.js       Runs steps and applies the rules; emits "finished" after 
 server/outcome.js      Reads how a run ended (RESULT: DONE, PASS, FAIL, NEEDS_INPUT)
 server/prompt.js       Builds what an agent receives
 server/runner.js       Starts the CLIs and parses their output
-server/catalog.js      Brains, skills, agents and projects
+server/step-rules.js   Fixed rules of each step
+server/catalog.js      Brains, skills and projects
 server/db.js           SQLite schema and first data
 server/app.js          REST API and WebSocket
 public/                Plain HTML, CSS and JS modules (no build step)

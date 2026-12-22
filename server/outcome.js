@@ -41,7 +41,7 @@ export function decideOutcome({ step, stopped = false, cliError = '', texts = []
   const { marker, body } = splitMarker(texts.at(-1));
   const result = body || stripMarker(texts.at(-2)); // the marker may come alone in its own message
   const denied = denials.length
-    ? `Permission denied: ${denials.join('; ')}.\nTo allow it, turn on "Auto-approve permissions" for this agent's brain, or allow it in the CLI's own settings.`
+    ? `Permission denied: ${denials.join('; ')}.\nTo allow it, turn on "Auto-approve permissions" for the brain of this step, or allow it in the CLI's own settings.`
     : '';
 
   if (cliError) return end('error', [cliError, denied].filter(Boolean).join('\n'));

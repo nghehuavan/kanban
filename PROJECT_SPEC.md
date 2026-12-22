@@ -4,32 +4,31 @@ Tài liệu này mô tả đủ để một lập trình viên hoặc một AI c
 
 **Cách dùng với AI agent:** đặt file này vào thư mục trống và yêu cầu:
 
-> Đọc toàn bộ PROJECT_SPEC.md. Dựng ứng dụng theo thứ tự ở mục 13. Chép nguyên văn các phụ lục vào đúng đường dẫn ghi trong đó. Sau mỗi giai đoạn, chạy các kiểm tra tương ứng ở mục 14 và báo kết quả thật.
+> Đọc toàn bộ PROJECT_SPEC.md. Dựng ứng dụng theo thứ tự ở mục 12. Chép nguyên văn các phụ lục vào đúng đường dẫn ghi trong đó. Sau mỗi giai đoạn, chạy các kiểm tra tương ứng ở mục 13 và báo kết quả thật.
 
 ## Mục lục
 
 1. [Tổng quan](#1-tổng-quan)
 2. [Công nghệ và cấu trúc thư mục](#2-công-nghệ-và-cấu-trúc-thư-mục)
-3. [Bốn khái niệm và quan hệ giữa chúng](#3-bốn-khái-niệm-và-quan-hệ-giữa-chúng)
+3. [Các khái niệm và quan hệ giữa chúng](#3-các-khái-niệm-và-quan-hệ-giữa-chúng)
 4. [AI Brain](#4-ai-brain)
 5. [Skill](#5-skill)
-6. [AI Agent](#6-ai-agent)
-7. [Project](#7-project)
-8. [Task và quy trình](#8-task-và-quy-trình)
-9. [Chạy một bước](#9-chạy-một-bước)
-10. [REST API và WebSocket](#10-rest-api-và-websocket)
-11. [Giao diện](#11-giao-diện)
-12. [Bảo mật và giới hạn đã biết](#12-bảo-mật-và-giới-hạn-đã-biết)
-13. [Thứ tự triển khai](#13-thứ-tự-triển-khai)
-14. [Tiêu chí nghiệm thu](#14-tiêu-chí-nghiệm-thu)
+6. [Project và bước](#6-project-và-bước)
+7. [Task và quy trình](#7-task-và-quy-trình)
+8. [Chạy một bước](#8-chạy-một-bước)
+9. [REST API và WebSocket](#9-rest-api-và-websocket)
+10. [Giao diện](#10-giao-diện)
+11. [Bảo mật và giới hạn đã biết](#11-bảo-mật-và-giới-hạn-đã-biết)
+12. [Thứ tự triển khai](#12-thứ-tự-triển-khai)
+13. [Tiêu chí nghiệm thu](#13-tiêu-chí-nghiệm-thu)
 
-Phụ lục: [A. Schema](#phụ-lục-a-schema-sqlite) · [B. Luật chuyển trạng thái](#phụ-lục-b-serverworkflowjs) · [C. Agent mẫu và nhiệm vụ từng bước](#phụ-lục-c-serverpresetsjs) · [D. Dựng prompt](#phụ-lục-d-serverpromptjs) · [E. Đọc kết quả](#phụ-lục-e-serveroutcomejs) · [F. Skill có sẵn](#phụ-lục-f-skill-có-sẵn)
+Phụ lục: [A. Schema](#phụ-lục-a-schema-sqlite) · [B. Luật chuyển trạng thái](#phụ-lục-b-serverworkflowjs) · [C. Rule của từng bước](#phụ-lục-c-serverstep-rulesjs) · [D. Dựng prompt](#phụ-lục-d-serverpromptjs) · [E. Đọc kết quả](#phụ-lục-e-serveroutcomejs) · [F. Skill có sẵn](#phụ-lục-f-skill-có-sẵn)
 
 ---
 
 ## 1. Tổng quan
 
-AI Kanban là ứng dụng web chạy trên máy cá nhân. Mỗi task đi qua năm cột: **Plan → Coding → Review → Test → Done**. Bốn cột đầu là bốn bước, mỗi bước do một AI agent đảm nhiệm. Agent chạy bằng CLI cài sẵn trên máy (Claude CLI hoặc Antigravity CLI), ngay trong thư mục mã nguồn của project.
+AI Kanban là ứng dụng web chạy trên máy cá nhân. Mỗi task đi qua năm cột: **Plan → Coding → Review → Test → Done**. Bốn cột đầu là bốn bước. Mỗi bước có rule cố định, cùng brain và skill do project chọn. Chạy một bước là mở một CLI cài sẵn trên máy (Claude CLI hoặc Antigravity CLI) ngay trong thư mục mã nguồn của project. Tài liệu này gọi CLI đang chạy một bước là *agent*; agent không phải một mục cài đặt.
 
 Nguyên tắc thiết kế:
 
@@ -65,13 +64,13 @@ server/
   index.js         Khởi động, tắt, báo lỗi trùng cổng
   app.js           REST API, upload, WebSocket
   db.js            Kết nối, schema, dữ liệu ban đầu
-  catalog.js       CRUD cho brain, nhóm skill, skill, agent, project
+  catalog.js       CRUD cho brain, nhóm skill, skill, project
   workflow.js      Luật: task được làm gì ở mỗi trạng thái
   engine.js        Task: tạo, chuyển bước, chạy, trả lời, dừng
   prompt.js        Dựng prompt (hàm thuần)
   runner.js        Chạy CLI và đọc stream JSON
   outcome.js       Quyết định lượt chạy kết thúc thế nào (hàm thuần)
-  presets.js       Agent mẫu và nhiệm vụ cố định của từng bước
+  step-rules.js    Rule cố định của từng bước
   skill-files.js   Nạp skill có sẵn từ file
   files.js         Duyệt thư mục và gợi ý file
   errors.js        httpError(status, message)
@@ -85,43 +84,43 @@ public/
   js/task-panel.js     Ngăn chi tiết task
   js/composer.js       Ô nhập, đính kèm, gợi ý @file
   js/projects.js       Danh sách và form project
-  js/settings.js       Trình sửa agent, skill, brain
+  js/settings.js       Trình sửa skill, brain
   js/brain-form.js     Form brain
-  js/skill-picker.js   Bộ chọn skill
+  js/skill-picker.js   Bảng chọn skill theo bước
   js/folder-picker.js  Bộ chọn thư mục
 data/                  kanban-v2.db, uploads-v2/ (không commit)
 ```
 
 `.gitignore` gồm `node_modules/`, `data/`, `.DS_Store`.
 
-## 3. Bốn khái niệm và quan hệ giữa chúng
+## 3. Các khái niệm và quan hệ giữa chúng
 
 | Khái niệm | Trả lời câu hỏi | Nội dung chính |
 | --- | --- | --- |
 | **AI Brain** | Chạy bằng gì? | CLI, model, effort, quyền |
-| **Skill** | Theo quy tắc nào? | Một đoạn hướng dẫn Markdown, thuộc một nhóm |
-| **AI Agent** | Ai làm bước này? | Tên, một bước, một brain, prompt, nhiều skill |
-| **Project** | Làm ở đâu, với ai? | Thư mục, bốn agent, nhiều skill, prompt chung |
+| **Skill** | Theo hướng dẫn nào? | Một đoạn hướng dẫn Markdown, thuộc một nhóm |
+| **Bước** | Được làm gì, trả về gì? | Rule cố định trong mã, không sửa trên giao diện |
+| **Project** | Làm ở đâu, mỗi bước dùng gì? | Thư mục, prompt chung; mỗi bước một brain và nhiều skill |
+| **Task** | Làm việc gì? | Tiêu đề, mô tả; đổi được brain cho từng bước |
 
 ```
-Brain 1 ──< n Agent n >──< n Skill
-                │               │
-                │ mỗi bước 1    │ n
-                ▼               ▼
-             Project ──────────< n
-                │ 1
-                ▼ n
-              Task 1 ──< 4 task_steps
-                   1 ──< n messages
+Project 1 ──< 4 project_steps >── 1 Brain        (brain mặc định của bước)
+   │                1 ──< n project_step_skills >── 1 Skill
+   │ 1
+   ▼ n
+ Task 1 ──< 4 task_steps >── 0..1 Brain          (brain riêng của task)
+      1 ──< n messages
 ```
+
+**Thứ tự ưu tiên khi các chỉ dẫn mâu thuẫn:** lời người dùng trong task > rule của bước > prompt của project > skill.
 
 Ràng buộc khi xóa:
 
 | Xóa | Kết quả |
 | --- | --- |
-| Brain đang có agent dùng | Từ chối, nêu tên các agent |
-| Agent đang có project dùng | Từ chối, nêu tên các project |
-| Skill tự tạo | Được xóa và tự gỡ khỏi agent, project |
+| Brain đang là mặc định của một bước trong project | Từ chối, nêu tên các project |
+| Brain chỉ được task chọn riêng | Được xóa. Task quay về brain của project |
+| Skill tự tạo | Được xóa và tự gỡ khỏi các bước |
 | Skill hoặc nhóm có sẵn | Từ chối |
 | Nhóm tự tạo còn skill | Từ chối |
 | Project | Xóa cả task và dừng agent đang chạy. Thư mục trên đĩa giữ nguyên |
@@ -130,7 +129,7 @@ Mọi thay đổi trong phần cài đặt có hiệu lực từ lần chạy k�
 
 ## 4. AI Brain
 
-Brain là cấu hình để chạy một CLI. Tách brain khỏi agent giúp nhiều agent dùng chung một cấu hình, và đổi model ở một nơi.
+Brain là cấu hình để chạy một CLI. Nhiều bước và nhiều project dùng chung được một brain, nên chỉ cần đổi model ở một nơi.
 
 | Trường | Kiểu | Quy tắc |
 | --- | --- | --- |
@@ -160,9 +159,9 @@ Brain là cấu hình để chạy một CLI. Tách brain khỏi agent giúp nhi
 Agent chạy không có terminal nên CLI không hỏi quyền được.
 
 - **Tắt:** cài đặt riêng của CLI quyết định. Coding và Test có thể bị từ chối khi sửa file hoặc chạy lệnh; log ghi rõ lệnh nào bị từ chối.
-- **Bật:** thêm `--dangerously-skip-permissions`. Mọi agent dùng brain này làm việc không qua kiểm tra quyền. Giao diện phải cảnh báo.
+- **Bật:** thêm `--dangerously-skip-permissions`. Mọi bước dùng brain này làm việc không qua kiểm tra quyền. Giao diện phải cảnh báo.
 
-Cách dùng nên khuyến nghị: tạo hai brain và chỉ gán brain đã bật cho agent thật sự cần.
+Cách dùng nên khuyến nghị: tạo hai brain và chỉ gán brain đã bật cho bước thật sự cần.
 
 ## 5. Skill
 
@@ -192,43 +191,49 @@ Cơ chế của skill có sẵn:
 
 API trả thêm `is_default` (có file) và `is_edited` (có file và `content` khác NULL).
 
-### Gộp skill
+### Skill theo bước
 
-Prompt nhận hợp của skill thuộc agent và skill thuộc project. Skill chọn ở cả hai nơi chỉ gửi một lần. Thứ tự: vị trí nhóm, rồi tên.
+Skill được chọn cho từng bước của từng project, và bước chỉ nhận skill của chính nó. Thứ tự trong prompt: vị trí nhóm, rồi tên.
+
+Bốn nhóm Plan, Coding, Review, Test trùng tên với bước. Khi tạo project, form chọn sẵn skill của mỗi nhóm này cho bước cùng tên. Skill về framework và cơ sở dữ liệu do người dùng chọn.
+
+Skill không cần viết riêng cho từng bước. Skill Laravel yêu cầu viết feature test vẫn gắn được cho Review: rule của Review bảo agent dùng yêu cầu đó làm tiêu chí đánh giá, không tự viết.
 
 ### Cách viết một skill
 
 Cấu trúc chung là `## Before coding`, `## Rules`, `## Checks`, mỗi mục là gạch đầu dòng ngắn. Mỗi file dài khoảng 10 đến 20 dòng. Skill `base` chứa quy tắc chung của nhóm, skill theo framework chỉ nêu điều riêng của framework đó.
 
-## 6. AI Agent
-
-Agent là một vai trò cho đúng một bước.
-
-| Trường | Quy tắc |
-| --- | --- |
-| `name` | Bắt buộc |
-| `step` | `plan`, `coding`, `review` hoặc `test`. Không đổi được khi agent đang được project dùng |
-| `brain_id` | Bắt buộc, phải tồn tại |
-| `prompt` | Tùy chọn. Mô tả vai trò và cách làm việc |
-| `skill_ids` | Danh sách skill, loại trùng, mọi id phải tồn tại |
-
-**Nhiệm vụ của bước tách khỏi prompt của agent.** `STEP_DUTIES` (phụ lục C) luôn được gửi trước prompt của agent. Nhờ vậy người dùng sửa prompt thoải mái mà không làm hỏng quy ước đầu ra giữa các bước.
-
-**Dữ liệu ban đầu:** Plan Agent, Coding Agent, Review Agent và Test Agent. Tất cả dùng `claude_default` và được gán mọi skill trong nhóm trùng tên với bước.
-
-Lưu agent cùng danh sách skill trong một transaction.
-
-## 7. Project
+## 6. Project và bước
 
 | Trường | Quy tắc |
 | --- | --- |
 | `path` | Đường dẫn tuyệt đối tới thư mục có thật. Kiểm tra khi tạo và khi đổi |
 | `name` | Rỗng thì lấy tên thư mục |
-| `prompt` | Tùy chọn. Quy tắc cho mọi agent trong project, thắng vai trò và skill |
-| `agents` | Đủ bốn agent `{ plan, coding, review, test }`, đúng bước của từng agent |
-| `skill_ids` | Skill gửi cho cả bốn agent |
+| `prompt` | Tùy chọn. Quy tắc cho mọi bước, thắng skill nhưng không thắng rule của bước |
+| `steps` | `{ plan, coding, review, test }`, mỗi bước gồm `brain_id` và `skill_ids` |
+| `steps.*.brain_id` | Bắt buộc cho cả bốn bước khi tạo, phải tồn tại |
+| `steps.*.skill_ids` | Tùy chọn, loại trùng, mọi id phải tồn tại |
 
-Nên đặt kiến thức về framework và cơ sở dữ liệu (Laravel, MySQL…) ở project, và kỹ năng theo vai trò (lập kế hoạch, review) ở agent. Cùng một bộ agent khi đó dùng được cho nhiều project.
+Khi sửa, chỉ bước và trường có trong request thay đổi. Lưu project cùng các bước trong một transaction.
+
+### Rule của bước
+
+`STEP_RULES` (phụ lục C) mô tả vai trò, giới hạn và kết quả phải trả về của từng bước.
+
+| Bước | Quyền với file |
+| --- | --- |
+| Plan | Không sửa file nào |
+| Coding | Sửa theo plan |
+| Review | Không sửa file nào |
+| Test | Chỉ thêm hoặc sửa test, không sửa mã sản phẩm |
+
+Rule nằm trong mã và không có trên giao diện, vì bước sau phụ thuộc vào kết quả của bước trước. Muốn chỉ dẫn thêm cho một bước thì tạo skill và chọn cho bước đó.
+
+### Brain của task
+
+Mỗi bước của task dùng brain của project, trừ khi người dùng chọn brain khác cho bước đó. Lựa chọn lưu ở `task_steps.brain_id`; NULL nghĩa là theo project. Đổi brain có hiệu lực từ lần chạy kế tiếp và không ảnh hưởng lượt đang chạy.
+
+### Thư mục
 
 `path` là thư mục làm việc (`cwd`) của CLI. Các task cùng project dùng chung thư mục, nên giao diện hỏi lại khi người dùng chạy hai agent cùng lúc.
 
@@ -239,9 +244,9 @@ Nên đặt kiến thức về framework và cơ sở dữ liệu (Laravel, MySQ
 - Bỏ qua thư mục: `.git`, `node_modules`, `vendor`, `dist`, `build`, `.next`, `.nuxt`, `.cache`, `.idea`, `.vscode`, `__pycache__`, `.venv`, `venv`, `coverage`, `storage`, `target`.
 - Bỏ qua tên nhạy cảm: bắt đầu bằng `.env`; đuôi `pem`, `key`, `p12`, `pfx`, `jks`, `keystore`, `sqlite`, `sql`, `dump`, `bak`, `log`; chứa `credentials` hoặc `secret`.
 
-## 8. Task và quy trình
+## 7. Task và quy trình
 
-Task có tiêu đề, mô tả, cột hiện tại (`step`) và thứ tự (`position`, số thực). Khi tạo, task vào cột Plan và có sẵn bốn dòng `task_steps`.
+Task có tiêu đề, mô tả, cột hiện tại (`step`) và thứ tự (`position`, số thực). Khi tạo, task vào cột Plan và có sẵn bốn dòng `task_steps`, chưa chọn brain riêng.
 
 ### Trạng thái của một bước
 
@@ -285,20 +290,21 @@ Client gửi kèm `step` mà người dùng đang nhìn. Nếu task đã sang b�
 
 `reply_to` lưu câu hỏi mà tin nhắn trả lời, để lượt chạy sau vẫn hiểu câu trả lời.
 
-## 9. Chạy một bước
+## 8. Chạy một bước
 
 ### Trình tự
 
 1. Kiểm tra luật và chắc chắn task không có agent đang chạy. Kiểm tra thư mục project còn tồn tại.
-2. Trong một transaction: xóa log cũ (Run), lưu tin nhắn mới, tăng `run_count`, dựng prompt, đặt `state = running`, ghi tên agent và brain.
-3. Chạy CLI với `cwd` là thư mục project.
-4. Phát sự kiện khi có chữ, lệnh gọi tool hoặc id phiên.
-5. Khi CLI kết thúc, `decideOutcome` chọn trạng thái, server lưu và phát sự kiện `finished`.
+2. Chọn brain: brain riêng của task ở bước này, nếu không có thì brain của project.
+3. Trong một transaction: xóa log cũ (Run), lưu tin nhắn mới, tăng `run_count`, dựng prompt, đặt `state = running`, ghi tên brain.
+4. Chạy CLI với `cwd` là thư mục project.
+5. Phát sự kiện khi có chữ, lệnh gọi tool hoặc id phiên.
+6. Khi CLI kết thúc, `decideOutcome` chọn trạng thái, server lưu và phát sự kiện `finished`.
 
 ### Run và Reply
 
 - **Run** luôn mở phiên mới và đặt `session_id = NULL`.
-- **Reply** tiếp tục phiên cũ nếu có `session_id` và agent vẫn dùng đúng brain đó. Khi ấy prompt chỉ gồm câu trả lời, file đính kèm và quy ước dòng kết thúc.
+- **Reply** tiếp tục phiên cũ nếu có `session_id` và bước vẫn dùng đúng brain đó. Khi ấy prompt chỉ gồm câu trả lời, file đính kèm và quy ước dòng kết thúc.
 - Nếu không tiếp tục được phiên, Reply mở phiên mới và gửi kèm toàn bộ hội thoại của bước.
 
 ### Thành phần của prompt
@@ -307,17 +313,18 @@ Mỗi phần nằm trong một thẻ. Phần không có dữ liệu thì bỏ. M
 
 | Thứ tự | Thẻ | Nội dung |
 | --- | --- | --- |
-| 1 | `role` | Tên agent, bước, nhiệm vụ cố định, prompt của agent, ngôn ngữ |
-| 2 | `skills` | Skill đã gộp |
-| 3 | `project_rules` | Prompt của project. Thắng vai trò và skill |
-| 4 | `task` | Tiêu đề, mô tả |
-| 5 | `plan_result`, `coding_result`… | Kết quả các bước trước |
-| 6 | `returned_work` | Báo cáo của bước đã trả task về |
-| 7 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
-| 8 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
-| 9 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
-| 10 | `attached_files` | Đường dẫn file đính kèm |
-| 11 | `request` | Yêu cầu làm bước và quy ước dòng cuối |
+| 1 | `role` | Bước đang làm và ngôn ngữ |
+| 2 | `step_rules` | Rule cố định của bước. Thắng skill và prompt của project |
+| 3 | `skills` | Skill của bước |
+| 4 | `project_rules` | Prompt của project. Thắng skill |
+| 5 | `task` | Tiêu đề, mô tả |
+| 6 | `plan_result`, `coding_result`… | Kết quả các bước trước |
+| 7 | `returned_work` | Báo cáo của bước đã trả task về |
+| 8 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
+| 9 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
+| 10 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
+| 11 | `attached_files` | Đường dẫn file đính kèm |
+| 12 | `request` | Yêu cầu làm bước và quy ước dòng cuối |
 
 ### Quy ước dòng cuối
 
@@ -402,7 +409,7 @@ Sau khi chiếm được cổng, server chuyển mọi bước `running` thành 
 
 `engine.events` phát `finished { taskId, step, state, verdict, runCount }` sau mỗi lượt. Chế độ tự động chỉ cần nghe sự kiện này và gọi `nextStep`, `returnStep`, `runStep`. Các hàm này áp dụng cùng luật với nút bấm. Dùng `runCount` để giới hạn vòng lặp Coding ↔ Review. Bản hiện tại chưa có chế độ này.
 
-## 10. REST API và WebSocket
+## 9. REST API và WebSocket
 
 Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khác nguồn), 404, 409 (trạng thái không cho phép), 502 (không lấy được model) hoặc 500. Hành động không có dữ liệu trả `{ "ok": true }`. JSON tối đa 5 MB.
 
@@ -411,7 +418,6 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `GET/POST /api/brains`, `PUT/DELETE /api/brains/:id` | Brain |
 | `GET/POST /api/skills`, `PUT/DELETE /api/skills/:id` | Skill. `PUT` với `{ "reset": true }` để khôi phục |
 | `GET/POST /api/skill-groups`, `DELETE /api/skill-groups/:id` | Nhóm skill |
-| `GET/POST /api/agents`, `PUT/DELETE /api/agents/:id` | Agent |
 | `GET/POST /api/projects`, `PUT/DELETE /api/projects/:id` | Project |
 | `GET /api/models/:type` | Danh sách model `[{ id, label }]` |
 | `GET /api/meta` | `{ home }` |
@@ -420,6 +426,7 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `GET /api/projects/:id/tasks` | Danh sách task |
 | `POST /api/tasks` | `{ project_id, title, description }` |
 | `GET/PUT/DELETE /api/tasks/:id` | `PUT` nhận `title`, `description`, `position` |
+| `PUT /api/tasks/:id/brain` | `{ step, brain_id }`. `null` = theo project |
 | `POST /api/tasks/:id/run` | `{ step, content?, attachments? }` |
 | `POST /api/tasks/:id/reply` | `{ step, content, attachments? }` |
 | `POST /api/tasks/:id/next` | `{ step }` |
@@ -435,8 +442,12 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
   "path": "/home/dev/shop",
   "name": "Shop",
   "prompt": "Use Vietnamese in user-facing text.",
-  "agents": { "plan": 1, "coding": 2, "review": 3, "test": 4 },
-  "skill_ids": [12, 20]
+  "steps": {
+    "plan": { "brain_id": 1, "skill_ids": [1, 2, 24] },
+    "coding": { "brain_id": 2, "skill_ids": [3, 24, 31] },
+    "review": { "brain_id": 1, "skill_ids": [4, 5, 6, 24] },
+    "test": { "brain_id": 1, "skill_ids": [7, 8] }
+  }
 }
 ```
 
@@ -446,12 +457,12 @@ Task trong danh sách có dạng:
 {
   "id": 7, "project_id": 1, "title": "Add login", "description": "",
   "step": "review", "position": 1,
-  "state": "done", "verdict": "fail", "stale": 0,
+  "state": "done", "verdict": "fail", "stale": 0, "brain_id": null,
   "actions": { "run": true, "reply": false, "stop": false, "next": null, "returnTo": ["plan", "coding"] }
 }
 ```
 
-`GET /api/tasks/:id` thêm `steps` (bốn bước kèm `result`, `run_count`, `agent_name`, `brain_name`) và `messages`.
+`GET /api/tasks/:id` thêm `steps` (bốn bước kèm `result`, `run_count`, `brain_id`, `brain_name`) và `messages`. `brain_id` là brain riêng của task; `brain_name` là brain của lượt chạy gần nhất.
 
 ### WebSocket `/ws`
 
@@ -468,7 +479,7 @@ Server gửi `{ type, payload }` tới mọi client. Client không gửi gì.
 
 Mất kết nối thì client thử lại sau 1,5 giây, rồi tải lại danh sách task và task đang mở.
 
-## 11. Giao diện
+## 10. Giao diện
 
 Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, icon SVG nét mảnh 24×24 viết trong mã.
 
@@ -477,35 +488,35 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 │ AI Kanban│ Tên project   /duong/dan                    Settings │
 │ PROJECTS ├──────────┬──────────┬──────────┬──────────┬──────────┤
 │  Shop    │ Plan  +  │ Coding   │ Review   │ Test     │ Done     │
-│  Blog    │ agent ·  │ agent ·  │ agent ·  │ agent ·  │          │
-│ + Add    │ brain    │ brain    │ brain    │ brain    │          │
-│          │ [thẻ]    │ [thẻ]    │          │          │          │
-│ AI Agents│          │          │          │          │          │
+│  Blog    │ brain    │ brain    │ brain    │ brain    │          │
+│ + Add    │ [thẻ]    │ [thẻ]    │          │          │          │
+│          │          │          │          │          │          │
 │ Skills   │          │          │          │          │          │
 │ AI Brains│          │          │          │          │          │
 └──────────┴──────────┴──────────┴──────────┴──────────┴──────────┘
 ```
 
-**Bảng.** Màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Thẻ hiện tiêu đề, `#id`, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả chỉ đổi thứ tự trong cùng cột: `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
+**Bảng.** Màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Dưới tên cột là brain mặc định của bước. Thẻ hiện tiêu đề, `#id`, brain riêng của task nếu có, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả chỉ đổi thứ tự trong cùng cột: `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
 
 **Ngăn chi tiết task** (bên phải, rộng tối đa 620px):
 
 - Tiêu đề và mô tả sửa tại chỗ, lưu khi rời ô.
 - Bốn tab bước có icon trạng thái. Tab của bước khác chỉ để xem, kèm nút quay về bước hiện tại.
-- Trạng thái, tên agent, tên brain, số lần chạy; kết quả cuối; log chạy. Log tự mở khi chưa có kết quả hoặc cần chú ý.
+- Trạng thái, tên brain, số lần chạy; kết quả cuối; log chạy. Log tự mở khi chưa có kết quả hoặc cần chú ý.
+- Ô chọn brain cạnh nút Run, mặc định là `<tên> (project)`. Đổi là lưu ngay cho bước hiện tại của task.
 - Ô nhập gửi kèm Run, Reply hoặc Return. `Ctrl/⌘ + Enter` để trả lời hoặc chạy. Chỉ xóa ô nhập khi gửi thành công.
 - Đính kèm bằng nút, kéo thả hoặc dán. Gõ `@` để gợi ý file.
 - Return mặc định về Coding nếu được, có ô chọn khi có nhiều bước.
 
-**Trình sửa AI Agents, Skills, AI Brains** dùng chung một khung: danh sách và ô tìm bên trái, form bên phải. Mỗi mục giữ bản nháp riêng và hiện `Unsaved`. Đóng khi còn thay đổi thì hỏi lại. Agent chia theo bước; skill chia theo nhóm thu gọn được, có icon và số lượng.
+**Trình sửa Skills, AI Brains** dùng chung một khung: danh sách và ô tìm bên trái, form bên phải. Mỗi mục giữ bản nháp riêng và hiện `Unsaved`. Đóng khi còn thay đổi thì hỏi lại. Skill chia theo nhóm thu gọn được, có icon và số lượng.
 
-**Bộ chọn skill** dùng cho agent và project: tìm kiếm, lọc theo nhóm hoặc `Selected`, nhóm thu gọn hiện `đã chọn/tổng`, nhóm có skill đã chọn mở sẵn, và nút **Custom skill** để tạo rồi chọn ngay. Ở project, skill mà agent đã có hiện `Already in …`.
+**Bảng chọn skill** trong form project: mỗi skill một dòng, năm cột `All`, `Plan`, `Coding`, `Review`, `Test`. `All` chọn hoặc bỏ cả bốn bước và hiện trạng thái một phần khi chỉ chọn vài bước. Có tìm kiếm, lọc theo nhóm hoặc `Selected`; nhóm thu gọn hiện `đã chọn/tổng`, nhóm có skill đã chọn mở sẵn. Nút **Custom skill** tạo rồi chọn ngay: skill thuộc nhóm trùng tên bước chỉ vào bước đó, skill khác vào cả bốn bước.
 
-**Form project:** thư mục và nút Choose, tên, bốn ô chọn agent, bộ chọn skill, prompt.
+**Form project:** thư mục và nút Choose, tên, **Copy brains and skills from** (khi có project khác), bốn ô chọn brain, bảng chọn skill, prompt. Chép từ project khác chỉ điền vào form, bấm Save mới lưu.
 
 **Chung:** Esc đóng lớp trên cùng trước. Nút bị khóa khi đang gọi API. `api()` tự hiện lỗi bằng toast. Dưới 700px, form chuyển thành một cột.
 
-## 12. Bảo mật và giới hạn đã biết
+## 11. Bảo mật và giới hạn đã biết
 
 Phải giữ:
 
@@ -525,9 +536,9 @@ Giới hạn:
 - Xóa task không xóa file đính kèm trên đĩa.
 - Mã nguồn gốc chưa có bộ test tự động.
 
-## 13. Thứ tự triển khai
+## 12. Thứ tự triển khai
 
-1. **Nền:** `package.json`, `errors.js`, `workflow.js`, `presets.js`, `skill-files.js`, `skills/`, `db.js`.
+1. **Nền:** `package.json`, `errors.js`, `workflow.js`, `step-rules.js`, `skill-files.js`, `skills/`, `db.js`.
 2. **Hàm thuần:** `outcome.js`, `prompt.js`, kèm unit test.
 3. **Cài đặt:** `catalog.js`, `files.js`.
 4. **Chạy agent:** `runner.js`, `engine.js`. Viết một CLI giả in stream JSON để kiểm tra mà không tốn token.
@@ -535,35 +546,37 @@ Giới hạn:
 6. **Giao diện nền:** `index.html`, `style.css`, `ui.js`, `state.js`, `app.js`.
 7. **Cài đặt trên giao diện:** brain, skill picker, trình sửa, folder picker, project.
 8. **Bảng và task:** `actions.js`, `board.js`, `composer.js`, `task-panel.js`.
-9. **Nghiệm thu** theo mục 14, trước tiên bằng CLI giả, sau đó bằng CLI thật trên một thư mục thử.
+9. **Nghiệm thu** theo mục 13, trước tiên bằng CLI giả, sau đó bằng CLI thật trên một thư mục thử.
 
-Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, danh sách skill, agent mẫu, CLI hỗ trợ. Đổi các bước của quy trình cần sửa đồng bộ `workflow.js`, `presets.js`, các CHECK trong schema, `STEP_ORDER` trong `catalog.js`, và `STEPS`, `COLUMNS` ở frontend.
+Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, danh sách skill, rule của bước, CLI hỗ trợ. Đổi các bước của quy trình cần sửa đồng bộ `workflow.js`, `step-rules.js`, các CHECK trong schema, bốn nhóm skill trùng tên bước, và `STEPS`, `COLUMNS` ở frontend.
 
-## 14. Tiêu chí nghiệm thu
+## 13. Tiêu chí nghiệm thu
 
 **Dữ liệu ban đầu**
 
-- [ ] Lần chạy đầu có 2 brain, 8 nhóm, 39 skill, 4 agent và không có project.
+- [ ] Lần chạy đầu có 2 brain, 8 nhóm, 39 skill và không có project.
 - [ ] Khởi động lại không tạo bản trùng. Thêm một file skill rồi khởi động lại thì có skill mới.
 
-**Brain, skill, agent, project**
+**Brain, skill, project**
 
 - [ ] Hai brain cùng cấu hình có tên khác nhau nhờ hậu tố `_2`.
-- [ ] Không xóa được brain đang có agent dùng, hoặc agent đang có project dùng.
+- [ ] Không xóa được brain đang là mặc định của một bước. Xóa brain chỉ được task chọn thì task quay về brain của project.
 - [ ] Sửa rồi reset skill có sẵn trả về đúng nội dung file.
-- [ ] Skill chọn ở cả agent và project chỉ xuất hiện một lần trong prompt.
-- [ ] Không lưu được project khi thiếu agent, agent sai bước, hoặc thư mục không tồn tại.
+- [ ] Prompt của mỗi bước chỉ chứa skill của bước đó.
+- [ ] Project mới được chọn sẵn skill của nhóm trùng tên từng bước. Chép từ project khác điền đúng brain và skill.
+- [ ] Không lưu được project khi một bước thiếu brain, có skill không tồn tại, hoặc thư mục không tồn tại.
 
 **Quy trình**
 
 - [ ] Task mới nằm ở Plan và không tự chạy.
-- [ ] Mọi dòng trong bảng hành động ở mục 8 đúng cả trên API; hành động sai trả 409.
+- [ ] Mọi dòng trong bảng hành động ở mục 7 đúng cả trên API; hành động sai trả 409.
 - [ ] Review `FAIL` rồi Return: Coding thành Outdated và prompt có `returned_work`.
 - [ ] Chạy lại Plan thành công làm các kết quả phía sau thành Outdated.
 - [ ] Lượt chạy lỗi giữ nguyên kết quả cũ nhưng không cho đi tiếp.
 
 **Chạy agent**
 
+- [ ] Đổi brain trên task chỉ ảnh hưởng bước đó của task đó.
 - [ ] Chữ và lệnh gọi tool hiện trực tiếp trong log.
 - [ ] Stop kết thúc cả tiến trình con.
 - [ ] `**RESULT: PASS**` được nhận. `RESULT: PASS` có chữ ở dòng sau thì là lỗi.
@@ -581,7 +594,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, danh sách 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Chỉ thêm brain và agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Chỉ thêm hai brain mẫu khi bảng `brains` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS brains (
@@ -608,34 +621,24 @@ CREATE TABLE IF NOT EXISTS skills (
   file TEXT UNIQUE,  -- NULL: custom skill
   UNIQUE (group_id, name)
 );
-CREATE TABLE IF NOT EXISTS agents (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  step TEXT NOT NULL CHECK (step IN ('plan','coding','review','test')),
-  brain_id INTEGER NOT NULL REFERENCES brains(id) ON DELETE RESTRICT,
-  prompt TEXT NOT NULL DEFAULT ''
-);
-CREATE TABLE IF NOT EXISTS agent_skills (
-  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-  skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
-  PRIMARY KEY (agent_id, skill_id)
-);
 CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   path TEXT NOT NULL,
   prompt TEXT NOT NULL DEFAULT ''
 );
-CREATE TABLE IF NOT EXISTS project_agents (
+CREATE TABLE IF NOT EXISTS project_steps (
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   step TEXT NOT NULL CHECK (step IN ('plan','coding','review','test')),
-  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
+  brain_id INTEGER NOT NULL REFERENCES brains(id) ON DELETE RESTRICT,
   PRIMARY KEY (project_id, step)
 );
-CREATE TABLE IF NOT EXISTS project_skills (
-  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS project_step_skills (
+  project_id INTEGER NOT NULL,
+  step TEXT NOT NULL,
   skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
-  PRIMARY KEY (project_id, skill_id)
+  PRIMARY KEY (project_id, step, skill_id),
+  FOREIGN KEY (project_id, step) REFERENCES project_steps(project_id, step) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS tasks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -656,8 +659,8 @@ CREATE TABLE IF NOT EXISTS task_steps (
   return_from TEXT,
   session_id TEXT,
   session_brain_id INTEGER,
-  agent_name TEXT,
   brain_name TEXT,
+  brain_id INTEGER REFERENCES brains(id) ON DELETE SET NULL,  -- NULL: use the brain of the project
   PRIMARY KEY (task_id, step)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -710,53 +713,33 @@ export function actionsFor(step, row) {
 }
 ````
 
-## Phụ lục C. `server/presets.js`
+## Phụ lục C. `server/step-rules.js`
 
 ````js
-// Ready-made AI agents created on first run, one per step. Users can edit or delete them in the UI.
-export const PRESET_AGENTS = [
-  {
-    name: 'Plan Agent',
-    step: 'plan',
-    prompt: `You are a senior software architect.
+// The fixed rules of each step. They are not a setting, because the later steps depend on what the earlier ones return.
+export const STEP_RULES = {
+  plan: `You are a senior software architect. Write the plan for this task.
+- Do not change any file.
 - Read the related code before planning, and base the plan on what is really there.
 - Prefer the simplest change that fits the existing architecture.
-- If something unclear would change the plan, ask before finishing.`,
-  },
-  {
-    name: 'Coding Agent',
-    step: 'coding',
-    prompt: `You are a senior software developer.
+- If something unclear would change the plan, ask before finishing.
+- When a skill asks to write code or tests, use it to decide what the plan must contain. Do not do that work now.
+Your final message must contain the complete plan, because the next steps see only that message: goal, scope, files to change, ordered steps, risks, and how to verify the result.`,
+  coding: `You are a senior software developer. Carry out the plan.
 - Read the existing code and conventions before editing, and follow them.
 - Keep changes small and focused on the plan. Do not change public APIs, schemas or business rules beyond it without asking.
-- Never read or print secrets, credentials or production data.`,
-  },
-  {
-    name: 'Review Agent',
-    step: 'review',
-    prompt: `You are a senior code reviewer who did not write this code.
-- Check the real code, not only the summary you were given.
-- Report only problems you can explain with a concrete case. Do not fail the work for style preferences.`,
-  },
-  {
-    name: 'Test Agent',
-    step: 'test',
-    prompt: `You are a senior test engineer.
-- Prove that the work meets the task by running it, not by reading it.
-- Report real results only. Say clearly what you could not run.`,
-  },
-];
-
-// The fixed duty of each step, sent before the agent's own prompt
-export const STEP_DUTIES = {
-  plan: `Write the plan for this task. Do not change any file.
-Your final message must contain the complete plan, because the next agents see only that message: goal, scope, files to change, ordered steps, risks, and how to verify the result.`,
-  coding: `Carry out the plan.
+- Never read or print secrets, credentials or production data.
 Your final message must list: every file you changed and why, anything that differs from the plan, and how you checked the work, with real results.`,
-  review: `Review the work of the Coding step against the task and the plan. Do not change any file.
-Look at the files listed by the Coding step. In a git repository, use git diff on those files; other changes in the folder may belong to other tasks.
+  review: `You are a senior code reviewer who did not write this code. Review the work of the Coding step against the task and the plan.
+- Do not change any file.
+- Check the real code, not only the summary you were given. Look at the files listed by the Coding step. In a git repository, use git diff on those files; other changes in the folder may belong to other tasks.
+- When a skill asks to write code or tests, use it as a criterion to judge the work. Do not do that work yourself.
+- Report only problems you can explain with a concrete case. Do not fail the work for style preferences.
 Your final message must list each problem with its file, line, severity and suggested fix, or say that there is none.`,
-  test: `Test the work of the Coding step against the task and the plan. You may add or update tests, but do not change product code.
+  test: `You are a senior test engineer. Test the work of the Coding step against the task and the plan.
+- You may add or update tests, but do not change product code. When a skill describes product code, use it to decide what to test.
+- Prove that the work meets the task by running it, not by reading it.
+- Report real results only. Say clearly what you could not run.
 Your final message must list what you tested, the commands you ran, their real results, and each failure with the steps to reproduce it.`,
 };
 ````
@@ -765,7 +748,7 @@ Your final message must list what you tested, the commands you ran, their real r
 
 ````js
 // Builds what an agent receives. Pure: all data comes in as arguments.
-import { STEP_DUTIES } from './presets.js';
+import { STEP_RULES } from './step-rules.js';
 import { STEP_NAMES, hasVerdict } from './workflow.js';
 
 const section = (tag, ...lines) => `<${tag}>\n${lines.filter(Boolean).join('\n')}\n</${tag}>`;
@@ -784,12 +767,13 @@ const ending = (step) => `The last line of your final message must be exactly on
  * previous: this step's last result when it runs again; inputs: the user's messages [{ step, content, reply_to }];
  * files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
-export function buildPrompt({ project, agent, step, task, skills, results = [], returned, previous, isRerun, inputs = [], files = [], log = [] }) {
+export function buildPrompt({ project, step, task, skills, results = [], returned, previous, isRerun, inputs = [], files = [], log = [] }) {
   const parts = [
-    section('role', `You are "${agent.name}", responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; each has its own agent.`, STEP_DUTIES[step], agent.prompt, 'Write in the language of the task.'),
+    section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task.'),
+    section('step_rules', 'These rules win over the skills and the project rules.', STEP_RULES[step]),
   ];
-  if (skills.length) parts.push(section('skills', 'Guidelines to follow. Where they disagree, the more specific one wins.', skills.map((s) => `\n# ${s.name}\n${s.content}`).join('\n')));
-  if (project.prompt) parts.push(section('project_rules', 'These rules win over the role and the skills.', project.prompt));
+  if (skills.length) parts.push(section('skills', 'Guidelines to follow within the step rules. Where they disagree, the more specific one wins.', skills.map((s) => `\n# ${s.name}\n${s.content}`).join('\n')));
+  if (project.prompt) parts.push(section('project_rules', 'These rules win over the skills, but not over the step rules.', project.prompt));
   parts.push(section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`));
   for (const r of results) parts.push(section(`${r.step}_result`, r.result));
   if (returned) parts.push(section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result));
@@ -860,7 +844,7 @@ export function decideOutcome({ step, stopped = false, cliError = '', texts = []
   const { marker, body } = splitMarker(texts.at(-1));
   const result = body || stripMarker(texts.at(-2)); // the marker may come alone in its own message
   const denied = denials.length
-    ? `Permission denied: ${denials.join('; ')}.\nTo allow it, turn on "Auto-approve permissions" for this agent's brain, or allow it in the CLI's own settings.`
+    ? `Permission denied: ${denials.join('; ')}.\nTo allow it, turn on "Auto-approve permissions" for the brain of this step, or allow it in the CLI's own settings.`
     : '';
 
   if (cliError) return end('error', [cliError, denied].filter(Boolean).join('\n'));

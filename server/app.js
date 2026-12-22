@@ -56,7 +56,6 @@ const crud = (url, { list, save, remove }) => {
 // ---------- Settings ----------
 crud('/api/brains', { list: catalog.listBrains, save: catalog.saveBrain, remove: catalog.deleteBrain });
 crud('/api/skills', { list: catalog.listSkills, save: catalog.saveSkill, remove: catalog.deleteSkill });
-crud('/api/agents', { list: catalog.listAgents, save: catalog.saveAgent, remove: catalog.deleteAgent });
 crud('/api/projects', { list: catalog.listProjects, save: catalog.saveProject, remove: engine.deleteProject });
 app.get('/api/skill-groups', reply(catalog.listGroups));
 app.post('/api/skill-groups', reply((req) => catalog.createGroup(req.body)));
@@ -91,6 +90,7 @@ app.get('/api/projects/:id/tasks', reply((req) => engine.listTasks(idOf(req))));
 app.post('/api/tasks', reply((req) => engine.createTask(req.body)));
 app.get('/api/tasks/:id', reply((req) => engine.getTask(idOf(req))));
 app.put('/api/tasks/:id', reply((req) => engine.updateTask(idOf(req), req.body)));
+app.put('/api/tasks/:id/brain', reply((req) => engine.setBrain(idOf(req), req.body)));
 app.delete('/api/tasks/:id', reply((req) => engine.deleteTask(idOf(req))));
 app.delete('/api/tasks/:id/messages/:messageId', reply((req) => engine.deleteInput(idOf(req), Number(req.params.messageId))));
 

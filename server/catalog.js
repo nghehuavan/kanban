@@ -1,4 +1,4 @@
-// Settings: brains, skill groups, skills, agents and projects
+// Settings: brains, skill groups, skills and projects
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from './db.js';
@@ -47,7 +47,7 @@ export function saveBrain(id, body) {
   return find('brains', cur.id);
 }
 export function deleteBrain(id) {
-  const users = db.prepare('SELECT name FROM agents WHERE brain_id=? ORDER BY name').pluck().all(id);
+  const users = db.prepare('SELECT DISTINCT p.name FROM project_steps ps JOIN projects p ON p.id = ps.project_id WHERE ps.brain_id=? ORDER BY p.name').pluck().all(id);
   if (users.length) throw httpError(400, `This brain is used by ${quoted(users)}. Choose another brain there first.`);
   db.prepare('DELETE FROM brains WHERE id=?').run(id);
 }
@@ -103,55 +103,19 @@ export function deleteSkill(id) {
   db.prepare('DELETE FROM skills WHERE id=?').run(id);
 }
 
-/** Skills of the agent and the project together. A skill chosen in both places appears once. */
-export const mergedSkills = (agentId, projectId) => db.prepare(`${SKILL_SELECT}
-  WHERE s.id IN (SELECT skill_id FROM agent_skills WHERE agent_id=? UNION SELECT skill_id FROM project_skills WHERE project_id=?) ${SKILL_ORDER}`)
-  .all(agentId, projectId).map(toSkill);
-
-/** Replace the skills of an agent or a project */
-function setSkills(owner, ownerId, ids) {
-  if (!Array.isArray(ids)) throw httpError(400, 'skill_ids must be a list');
-  const unique = [...new Set(ids.map(Number))];
-  if (unique.some((id) => !Number.isInteger(id) || !find('skills', id))) throw httpError(400, 'Unknown skill');
-  db.prepare(`DELETE FROM ${owner}_skills WHERE ${owner}_id=?`).run(ownerId);
-  const ins = db.prepare(`INSERT INTO ${owner}_skills (${owner}_id, skill_id) VALUES (?, ?)`);
-  for (const id of unique) ins.run(ownerId, id);
-}
-const skillIds = (owner, id) => db.prepare(`SELECT skill_id FROM ${owner}_skills WHERE ${owner}_id=? ORDER BY skill_id`).pluck().all(id);
-
-// ---------- Agents ----------
-const toAgent = (a) => ({ ...a, skill_ids: skillIds('agent', a.id) });
-const STEP_ORDER = "CASE step WHEN 'plan' THEN 0 WHEN 'coding' THEN 1 WHEN 'review' THEN 2 ELSE 3 END";
-export const listAgents = () => db.prepare(`SELECT * FROM agents ORDER BY ${STEP_ORDER}, id`).all().map(toAgent);
-const projectsUsing = (agentId) => db.prepare('SELECT DISTINCT p.name FROM project_agents pa JOIN projects p ON p.id = pa.project_id WHERE pa.agent_id=? ORDER BY p.name').pluck().all(agentId);
-
-export const saveAgent = db.transaction((id, body) => {
-  const cur = id ? need('agents', id, 'Agent') : null;
-  const a = { id: 0, name: '', step: '', prompt: '', brain_id: 0, ...cur, ...pickText(body, ['name', 'step', 'prompt']) };
-  if (body.brain_id !== undefined) a.brain_id = Number(body.brain_id) || 0;
-  if (!a.name) throw httpError(400, 'Agent name is required');
-  if (!STEPS.includes(a.step)) throw httpError(400, 'Choose the step of this agent');
-  if (!find('brains', a.brain_id)) throw httpError(400, 'Choose a brain for this agent');
-  if (cur && a.step !== cur.step) {
-    const used = projectsUsing(cur.id);
-    if (used.length) throw httpError(400, `The step cannot change while the agent is used by ${quoted(used)}`);
-  }
-  if (cur) db.prepare('UPDATE agents SET name=@name, step=@step, brain_id=@brain_id, prompt=@prompt WHERE id=@id').run(a);
-  else a.id = db.prepare('INSERT INTO agents (name, step, brain_id, prompt) VALUES (@name, @step, @brain_id, @prompt)').run(a).lastInsertRowid;
-  if (body.skill_ids !== undefined) setSkills('agent', a.id, body.skill_ids);
-  return toAgent(find('agents', a.id));
-});
-export function deleteAgent(id) {
-  const used = projectsUsing(id);
-  if (used.length) throw httpError(400, `This agent is used by ${quoted(used)}. Choose another agent there first.`);
-  db.prepare('DELETE FROM agents WHERE id=?').run(id);
-}
+/** Skills of one step of a project, in prompt order */
+export const stepSkills = (projectId, step) => db.prepare(`${SKILL_SELECT}
+  JOIN project_step_skills ps ON ps.skill_id = s.id WHERE ps.project_id=? AND ps.step=? ${SKILL_ORDER}`)
+  .all(projectId, step).map(toSkill);
 
 // ---------- Projects ----------
+/** steps: { plan: { brain_id, skill_ids }, coding: … } */
 const toProject = (p) => ({
   ...p,
-  agents: Object.fromEntries(db.prepare('SELECT step, agent_id FROM project_agents WHERE project_id=?').raw().all(p.id)),
-  skill_ids: skillIds('project', p.id),
+  steps: Object.fromEntries(db.prepare('SELECT step, brain_id FROM project_steps WHERE project_id=?').all(p.id).map(({ step, brain_id }) => [step, {
+    brain_id,
+    skill_ids: db.prepare('SELECT skill_id FROM project_step_skills WHERE project_id=? AND step=? ORDER BY skill_id').pluck().all(p.id, step),
+  }])),
 });
 export const listProjects = () => db.prepare('SELECT * FROM projects ORDER BY id').all().map(toProject);
 export const getProject = (id) => toProject(need('projects', id, 'Project'));
@@ -163,14 +127,25 @@ export const isDirectory = (p) => {
   }
 };
 
-/** A project always has four agents, one for each step */
-function setAgents(projectId, agents) {
+/** Every step always has a brain. Only the given steps and fields change. */
+function setSteps(projectId, steps, isNew) {
   for (const step of STEPS) {
-    const agent = find('agents', Number(agents?.[step]) || 0);
-    if (!agent) throw httpError(400, `Choose an agent for the ${STEP_NAMES[step]} step`);
-    if (agent.step !== step) throw httpError(400, `"${agent.name}" is not a ${STEP_NAMES[step]} agent`);
-    db.prepare('INSERT INTO project_agents (project_id, step, agent_id) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET agent_id=excluded.agent_id').run(projectId, step, agent.id);
+    const { brain_id: brainId, skill_ids: skillIds } = steps?.[step] ?? {};
+    if (brainId !== undefined || isNew) {
+      const brain = find('brains', Number(brainId) || 0);
+      if (!brain) throw httpError(400, `Choose a brain for the ${STEP_NAMES[step]} step`);
+      db.prepare('INSERT INTO project_steps (project_id, step, brain_id) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET brain_id=excluded.brain_id').run(projectId, step, brain.id);
+    }
+    if (skillIds !== undefined) setSkills(projectId, step, skillIds);
   }
+}
+function setSkills(projectId, step, ids) {
+  if (!Array.isArray(ids)) throw httpError(400, 'skill_ids must be a list');
+  const unique = [...new Set(ids.map(Number))];
+  if (unique.some((id) => !Number.isInteger(id) || !find('skills', id))) throw httpError(400, 'Unknown skill');
+  db.prepare('DELETE FROM project_step_skills WHERE project_id=? AND step=?').run(projectId, step);
+  const add = db.prepare('INSERT INTO project_step_skills (project_id, step, skill_id) VALUES (?, ?, ?)');
+  for (const id of unique) add.run(projectId, step, id);
 }
 export const saveProject = db.transaction((id, body) => {
   const cur = id ? need('projects', id, 'Project') : null;
@@ -179,7 +154,6 @@ export const saveProject = db.transaction((id, body) => {
   p.name ||= path.basename(p.path) || p.path;
   if (cur) db.prepare('UPDATE projects SET name=@name, path=@path, prompt=@prompt WHERE id=@id').run(p);
   else p.id = db.prepare('INSERT INTO projects (name, path, prompt) VALUES (@name, @path, @prompt)').run(p).lastInsertRowid;
-  if (!cur || body.agents !== undefined) setAgents(p.id, body.agents);
-  if (body.skill_ids !== undefined) setSkills('project', p.id, body.skill_ids);
+  setSteps(p.id, body.steps, !cur);
   return getProject(p.id);
 });

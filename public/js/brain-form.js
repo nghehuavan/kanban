@@ -97,7 +97,7 @@ export function brainForm(b) {
       el('div', { class: 'form-grid' }, commandField.node, field('Extra arguments', extra)),
       el('label', { class: 'switch-row' },
         el('span', {}, el('span', { class: 'switch-title' }, 'Auto-approve permissions'),
-          el('span', { class: 'help' }, 'Every agent using this brain edits files and runs commands without any permission check. Enable only for projects you trust.')),
+          el('span', { class: 'help' }, 'Every step using this brain edits files and runs commands without any permission check. Enable only for projects you trust.')),
         auto),
       submitOnEnter()),
     focus: type,

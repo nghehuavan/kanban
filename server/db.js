@@ -1,7 +1,6 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PRESET_AGENTS } from './presets.js';
 import { DEFAULT_GROUPS, defaultSkills } from './skill-files.js';
 
 const DATA_DIR = path.resolve(process.env.KANBAN_DATA_DIR || path.join(process.cwd(), 'data'));
@@ -13,7 +12,7 @@ export const db = new Database(path.join(DATA_DIR, 'kanban-v2.db'));
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
-const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agents'").get();
+const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='brains'").get();
 
 db.transaction(() => {
   db.exec(`
@@ -41,34 +40,24 @@ db.transaction(() => {
       file TEXT UNIQUE,  -- NULL: custom skill
       UNIQUE (group_id, name)
     );
-    CREATE TABLE IF NOT EXISTS agents (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      step TEXT NOT NULL CHECK (step IN ('plan','coding','review','test')),
-      brain_id INTEGER NOT NULL REFERENCES brains(id) ON DELETE RESTRICT,
-      prompt TEXT NOT NULL DEFAULT ''
-    );
-    CREATE TABLE IF NOT EXISTS agent_skills (
-      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-      skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
-      PRIMARY KEY (agent_id, skill_id)
-    );
     CREATE TABLE IF NOT EXISTS projects (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
       path TEXT NOT NULL,
       prompt TEXT NOT NULL DEFAULT ''
     );
-    CREATE TABLE IF NOT EXISTS project_agents (
+    CREATE TABLE IF NOT EXISTS project_steps (
       project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
       step TEXT NOT NULL CHECK (step IN ('plan','coding','review','test')),
-      agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
+      brain_id INTEGER NOT NULL REFERENCES brains(id) ON DELETE RESTRICT,
       PRIMARY KEY (project_id, step)
     );
-    CREATE TABLE IF NOT EXISTS project_skills (
-      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    CREATE TABLE IF NOT EXISTS project_step_skills (
+      project_id INTEGER NOT NULL,
+      step TEXT NOT NULL,
       skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
-      PRIMARY KEY (project_id, skill_id)
+      PRIMARY KEY (project_id, step, skill_id),
+      FOREIGN KEY (project_id, step) REFERENCES project_steps(project_id, step) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS tasks (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -89,8 +78,8 @@ db.transaction(() => {
       return_from TEXT,
       session_id TEXT,
       session_brain_id INTEGER,
-      agent_name TEXT,
       brain_name TEXT,
+      brain_id INTEGER REFERENCES brains(id) ON DELETE SET NULL,  -- NULL: use the brain of the project
       PRIMARY KEY (task_id, step)
     );
     CREATE TABLE IF NOT EXISTS messages (
@@ -138,10 +127,6 @@ function registerDefaultSkills() {
 function seed() {
   // Model and effort are left to each CLI's own settings
   const brain = db.prepare('INSERT INTO brains (name, type, command) VALUES (?, ?, ?)');
-  const claude = brain.run('claude_default', 'claude', 'claude').lastInsertRowid;
+  brain.run('claude_default', 'claude', 'claude');
   brain.run('agy_default', 'antigravity', 'agy');
-  for (const a of PRESET_AGENTS) {
-    const id = db.prepare('INSERT INTO agents (name, step, brain_id, prompt) VALUES (?, ?, ?, ?)').run(a.name, a.step, claude, a.prompt).lastInsertRowid;
-    db.prepare("INSERT INTO agent_skills SELECT ?, id FROM skills WHERE file LIKE ? || '/%'").run(id, a.step);
-  }
 }

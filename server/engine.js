@@ -2,7 +2,7 @@
 import { EventEmitter } from 'node:events';
 import { db } from './db.js';
 import { httpError } from './errors.js';
-import { getProject, isDirectory, mergedSkills } from './catalog.js';
+import { getProject, isDirectory, stepSkills } from './catalog.js';
 import { STEPS, actionsFor } from './workflow.js';
 import { decideOutcome, stripMarker } from './outcome.js';
 import { buildPrompt, buildReply } from './prompt.js';
@@ -30,14 +30,14 @@ const stepOrder = (a, b) => STEPS.indexOf(a.step) - STEPS.indexOf(b.step);
 /** What a card needs: the task, the state of its current step and the allowed actions */
 function summary(task) {
   const row = task.step === 'done' ? null : findStep(task.id, task.step);
-  const { state = 'done', verdict = null, stale = 0 } = row || {};
-  return { ...task, state, verdict, stale, actions: actionsFor(task.step, row) };
+  const { state = 'done', verdict = null, stale = 0, brain_id = null } = row || {};
+  return { ...task, state, verdict, stale, brain_id, actions: actionsFor(task.step, row) };
 }
 export const listTasks = (projectId) => db.prepare('SELECT * FROM tasks WHERE project_id=? ORDER BY position, id').all(projectId).map(summary);
 /** Everything the task panel needs */
 export function getTask(id) {
   const task = needTask(id);
-  const steps = db.prepare('SELECT step, state, verdict, result, stale, run_count, agent_name, brain_name FROM task_steps WHERE task_id=?').all(task.id).sort(stepOrder);
+  const steps = db.prepare('SELECT step, state, verdict, result, stale, run_count, brain_name, brain_id FROM task_steps WHERE task_id=?').all(task.id).sort(stepOrder);
   const messages = db.prepare('SELECT * FROM messages WHERE task_id=? ORDER BY id').all(task.id).map(parseMessage);
   return { ...summary(task), steps, messages };
 }
@@ -66,6 +66,15 @@ export function updateTask(id, body) {
   db.prepare('UPDATE tasks SET title=@title, description=@description, position=@position WHERE id=@id').run(t);
   changed(id);
   return getTask(id);
+}
+/** Choose the brain of one step of this task. null: the brain of the project. Applies from the next run. */
+export function setBrain(taskId, { step, brain_id: brainId }) {
+  needTask(taskId);
+  if (!STEPS.includes(step)) throw httpError(400, 'Unknown step');
+  if (brainId !== null && !db.prepare('SELECT 1 FROM brains WHERE id=?').get(Number(brainId) || 0)) throw httpError(400, 'Unknown brain');
+  db.prepare('UPDATE task_steps SET brain_id=? WHERE task_id=? AND step=?').run(brainId === null ? null : Number(brainId), taskId, step);
+  changed(taskId);
+  return getTask(taskId);
 }
 export function deleteTask(id) {
   const run = running.get(id);
@@ -161,13 +170,12 @@ function start(task, prepare) {
   if (running.has(taskId)) throw httpError(409, 'An agent is already running this task');
   const project = getProject(task.project_id);
   if (!isDirectory(project.path)) throw httpError(400, `The project folder does not exist: ${project.path}`);
-  const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(project.agents[step]);
-  const brain = db.prepare('SELECT * FROM brains WHERE id=?').get(agent.brain_id);
+  const brain = db.prepare('SELECT * FROM brains WHERE id=?').get(findStep(taskId, step).brain_id ?? project.steps[step].brain_id);
 
   const { sessionId = null, prompt } = db.transaction(() => {
     const request = prepare(brain);
-    db.prepare("UPDATE task_steps SET state='running', agent_name=?, brain_name=? WHERE task_id=? AND step=?").run(agent.name, brain.name, taskId, step);
-    return request.prompt ? request : { prompt: newSessionPrompt({ task, project, agent, ...request }) };
+    db.prepare("UPDATE task_steps SET state='running', brain_name=? WHERE task_id=? AND step=?").run(brain.name, taskId, step);
+    return request.prompt ? request : { prompt: newSessionPrompt({ task, project, ...request }) };
   })();
   changed(taskId);
 
@@ -186,15 +194,15 @@ function start(task, prepare) {
   });
 }
 
-function newSessionPrompt({ task, project, agent, isRerun, log = [] }) {
+function newSessionPrompt({ task, project, isRerun, log = [] }) {
   const rows = db.prepare('SELECT * FROM task_steps WHERE task_id=?').all(task.id).sort(stepOrder);
   const index = STEPS.indexOf(task.step);
   const own = rows[index];
   const returned = own.return_from && rows.find((r) => r.step === own.return_from);
   const inputs = db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' ORDER BY id").all(task.id).map(parseMessage);
   return buildPrompt({
-    project, agent, task, step: task.step, isRerun, log,
-    skills: mergedSkills(agent.id, project.id),
+    project, task, step: task.step, isRerun, log,
+    skills: stepSkills(project.id, task.step),
     results: rows.slice(0, index).filter((r) => r.result),
     returned: returned?.result ? returned : null,
     previous: own.result,

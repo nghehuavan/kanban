@@ -2,18 +2,17 @@
 import { S, reloadAll, currentProject } from './js/state.js';
 import { $, api, paintIcons, isModalOpen, isConfirmOpen, answerConfirm, requestCloseModal } from './js/ui.js';
 import { isPickerOpen, closePicker } from './js/folder-picker.js';
-import { openAgents, openSkills, openBrains } from './js/settings.js';
+import { openSkills, openBrains } from './js/settings.js';
 import { renderBoard } from './js/board.js';
 import { openProject, selectProject, loadTasks } from './js/projects.js';
 import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task-panel.js';
 
 paintIcons();
-$('#btn-agents').onclick = openAgents;
 $('#btn-skills').onclick = openSkills;
 $('#btn-brains').onclick = openBrains;
 $('#btn-add-project').onclick = () => openProject();
 $('#btn-project-settings').onclick = () => openProject(currentProject());
-document.addEventListener('settings-changed', () => { renderBoard(); });
+document.addEventListener('settings-changed', () => { renderBoard(); syncTask(); });
 
 document.addEventListener('click', (e) => {
   const answer = e.target.closest('[data-confirm]');
