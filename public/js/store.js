@@ -4,7 +4,7 @@ import { api, askConfirm } from './ui.js';
 export const STEPS = ['plan', 'coding', 'review', 'test'];
 export const STEP_NAMES = { plan: 'Plan', coding: 'Coding', review: 'Review', test: 'Test', done: 'Done' };
 
-export const S = { groups: [], skills: [], agents: [], projects: [], projectId: null, tasks: new Map(), home: '' };
+export const S = { groups: [], skills: [], agents: [], projects: [], projectId: null, tasks: new Map(), home: '', stepRules: {}, dev: false };
 const URLS = { groups: '/api/skill-groups', skills: '/api/skills', agents: '/api/agents', projects: '/api/projects' };
 
 export async function reload(...keys) {
@@ -13,7 +13,7 @@ export async function reload(...keys) {
 }
 export const reloadAll = () => reload(...Object.keys(URLS));
 export const currentProject = () => S.projects.find((p) => p.id === S.projectId);
-/** Steps of a project whose settings { agent_id, skill_ids } pass the test */
+/** Steps of a project whose settings { agent_id, prompt, rules, skill_ids } pass the test */
 export const stepsWith = (project, test) => STEPS.filter((s) => test(project.steps[s]));
 export const byId = (list, id) => list.find((x) => x.id === id);
 

@@ -126,11 +126,11 @@ export function deleteSkill(id) {
 }
 
 // ---------- Projects ----------
-/** steps: { plan: { agent_id, skill_ids }, coding: … } */
+/** steps: { plan: { agent_id, prompt, rules, skill_ids }, coding: … } */
 const toProject = (p) => ({
   ...p,
-  steps: Object.fromEntries(db.prepare('SELECT step, agent_id FROM project_steps WHERE project_id=?').all(p.id).map(({ step, agent_id }) => [step, {
-    agent_id,
+  steps: Object.fromEntries(db.prepare('SELECT step, agent_id, prompt, rules FROM project_steps WHERE project_id=?').all(p.id).map(({ step, ...row }) => [step, {
+    ...row,
     skill_ids: db.prepare('SELECT skill_id FROM project_step_skills WHERE project_id=? AND step=? ORDER BY skill_id').pluck().all(p.id, step),
   }])),
 });
@@ -145,8 +145,10 @@ export const saveProject = db.transaction((id, body) => {
   p.name ||= path.basename(p.path) || p.path;
   p.id = store('projects', ['name', 'path', 'prompt'], p);
   for (const step of STEPS) {
-    const { agent_id: agentId, skill_ids: skillIds } = body.steps?.[step] ?? {};
+    const given = body.steps?.[step] ?? {};
+    const { agent_id: agentId, skill_ids: skillIds } = given;
     if (agentId !== undefined || !cur) setStepAgent(p.id, step, Number(agentId) || 0);
+    setStepText(p.id, step, pickText(given, ['prompt', 'rules']));
     if (skillIds !== undefined) setStepSkills(p.id, step, skillIds);
   }
   return getProject(p.id);
@@ -154,6 +156,9 @@ export const saveProject = db.transaction((id, body) => {
 function setStepAgent(projectId, step, agentId) {
   if (!find('agents', agentId)) throw httpError(400, `Choose an AI agent for the ${STEP_NAMES[step]} step`);
   db.prepare('INSERT INTO project_steps (project_id, step, agent_id) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET agent_id=excluded.agent_id').run(projectId, step, agentId);
+}
+function setStepText(projectId, step, texts) {
+  for (const [column, value] of Object.entries(texts)) db.prepare(`UPDATE project_steps SET ${column}=? WHERE project_id=? AND step=?`).run(value, projectId, step);
 }
 function setStepSkills(projectId, step, ids) {
   if (!Array.isArray(ids)) throw httpError(400, 'skill_ids must be a list');

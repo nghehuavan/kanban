@@ -1,0 +1,6 @@
+{
+  "watch": ["server", "public"],
+  "ext": "js,json,html,css,md,svg",
+  "exec": "node server/index.js",
+  "env": { "KANBAN_DEV": "1" }
+}

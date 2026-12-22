@@ -50,6 +50,8 @@ const SCHEMA = `
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     step TEXT NOT NULL CHECK (step IN ('plan','coding','review','test')),
     agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
+    prompt TEXT NOT NULL DEFAULT '',
+    rules TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (project_id, step)
   );
   CREATE TABLE IF NOT EXISTS project_step_skills (
@@ -96,6 +98,14 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, step);
 `;
 
+/** CREATE TABLE IF NOT EXISTS does not change a table that is already there */
+function addMissingColumns() {
+  const existing = db.pragma('table_info(project_steps)').map((c) => c.name);
+  for (const name of ['prompt', 'rules']) {
+    if (!existing.includes(name)) db.exec(`ALTER TABLE project_steps ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+  }
+}
+
 // ---------- Built-in skills ----------
 const SKILLS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
 // Folder name in server/skills/ -> group name, in display and prompt order
@@ -130,6 +140,7 @@ function registerDefaultSkills() {
 db.transaction(() => {
   const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agents'").get();
   db.exec(SCHEMA);
+  addMissingColumns();
   registerDefaultSkills();
   // Model and effort are left to each CLI's own settings
   if (isNew) db.exec("INSERT INTO agents (name, type, command) VALUES ('claude_default', 'claude', 'claude'), ('agy_default', 'antigravity', 'agy')");

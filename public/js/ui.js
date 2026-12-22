@@ -5,7 +5,7 @@ const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
-  settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>',
+  settings: '<path d="M10.3 5.2L10.5 2.3L13.5 2.3L13.7 5.2L15.6 6L17.8 4.1L19.9 6.2L18 8.4L18.8 10.3L21.7 10.5L21.7 13.5L18.8 13.7L18 15.6L19.9 17.8L17.8 19.9L15.6 18L13.7 18.8L13.5 21.7L10.5 21.7L10.3 18.8L8.4 18L6.2 19.9L4.1 17.8L6 15.6L5.2 13.7L2.3 13.5L2.3 10.5L5.2 10.3L6 8.4L4.1 6.2L6.2 4.1L8.4 6z"/><circle cx="12" cy="12" r="3"/>',
   agent: '<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 4h6M9 12.5v2M15 12.5v2M1.5 12v3M22.5 12v3"/>',
   edit: '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>',
   download: '<path d="M12 4v11M7 10.5l5 5 5-5M4 20h16"/>',
@@ -114,6 +114,32 @@ export function fold({ name, iconName, count, open, onToggle, action }, children
   const setCount = (text) => { counter.textContent = text; };
   setCount(count);
   return { node: el('div', { class: 'fold' }, el('div', { class: 'fold-head' }, head, action), body), setCount };
+}
+
+/** Tabs over panes that all stay in the page, so what was typed is kept. panes: [{ name, node }] */
+export function tabs(label, panes) {
+  const id = `tabs-${++fieldSeq}`;
+  const buttons = panes.map(({ name, node }, i) => {
+    node.id = `${id}-pane-${i}`;
+    node.setAttribute('role', 'tabpanel');
+    node.setAttribute('aria-labelledby', `${id}-${i}`);
+    return el('button', { id: `${id}-${i}`, class: 'step-tab', type: 'button', role: 'tab', 'aria-controls': node.id, onclick: () => show(i), onkeydown: (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      const next = (i + step + panes.length) % panes.length;
+      show(next); buttons[next].focus();
+    } }, name);
+  });
+  function show(active) {
+    panes.forEach(({ node }, i) => {
+      node.classList.toggle('hidden', i !== active);
+      buttons[i].classList.toggle('is-active', i === active);
+      buttons[i].setAttribute('aria-selected', String(i === active));
+      buttons[i].tabIndex = i === active ? 0 : -1;
+    });
+  }
+  show(0);
+  return el('div', { class: 'form-tabs', role: 'tablist', 'aria-label': label }, buttons);
 }
 
 // ---- Dialogs ----

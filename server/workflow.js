@@ -31,8 +31,8 @@ export function actionsFor(step, row) {
 }
 
 // ---------- What an agent is told ----------
-// The rules are not a setting, because the later steps depend on the document of the earlier ones.
-const STEP_RULES = {
+// These rules are not a setting, because the later steps depend on the document of the earlier ones. A project can only add to them.
+export const STEP_RULES = {
   plan: `You are a senior software architect. Write the plan for this task.
 - Do not change any file.
 - Read the related code before planning, and base the plan on what is really there.
@@ -85,9 +85,12 @@ const ending = (step) => [
  * files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
 export function buildPrompt({ project, step, task, skills, documents, returned, previous, isRerun, inputs, files, log }) {
+  const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task.'),
     section('step_rules', 'These rules win over the skills and the project rules.', STEP_RULES[step]),
+    own.rules && section('custom_step_rules', 'More rules for this step in this project. They win over the step prompt, the project rules and the skills, but not over the step rules.', own.rules),
+    own.prompt && section('step_prompt', 'How to do this step in this project. It wins over the project rules and the skills, but not over the rules above.', own.prompt),
     skills.length && section('skills', 'Guidelines to follow within the step rules. Where they disagree, the more specific one wins.', skills.map((s) => `\n# ${s.name}\n${s.content}`).join('\n')),
     project.prompt && section('project_rules', 'These rules win over the skills, but not over the step rules.', project.prompt),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),

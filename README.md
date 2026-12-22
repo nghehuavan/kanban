@@ -9,6 +9,7 @@ npm install
 npm start            # http://127.0.0.1:6789
 # PORT=4000 npm start               change the port
 # KANBAN_DATA_DIR=/path npm start   change where data is stored
+npm run dev          # restart the server and reload the page when server/ or public/ changes
 npm test
 ```
 
@@ -55,12 +56,13 @@ They are stored in the database with the task, not in the project folder. Coding
 | --- | --- |
 | Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added in **Skills** or in the project form |
 | AI Agents | CLI, model, effort, command, extra arguments and permissions |
-| Project | Folder, a prompt for every step, and the agent and skills of each step |
+| Project | Two tabs. **General**: folder, agent of each step and a prompt for every step. **Skills**: the skills of each step |
+| Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project. The skills are the same as in the project settings |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
 A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them, or copy the agents and skills of another project.
 
-Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. When instructions disagree: your messages in the task > step rules > project prompt > skills.
+Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > built-in step rules > rules of the column > prompt of the column > project prompt > skills.
 
 ## Permissions
 

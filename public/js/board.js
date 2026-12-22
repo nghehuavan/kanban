@@ -2,6 +2,7 @@
 import { S, STEP_NAMES, currentProject, byId, mainAction, stateOf } from './store.js';
 import { $, el, icon, api, field, autoGrow, withLoading, openModal, closeModal, requiredField, cancelButton } from './ui.js';
 import { openTask } from './task.js';
+import { openStep } from './projects.js';
 
 const COLUMNS = [
   { step: 'plan', icon: 'list', color: '#5b9dff' },
@@ -24,7 +25,9 @@ function renderColumn({ step, icon: name, color }, project) {
   const cards = el('div', { class: 'cards' }, tasks.map(renderCard));
   const column = el('div', { class: 'kanban-col' },
     el('div', { class: 'col-head' }, icon(name), STEP_NAMES[step], el('span', { class: 'tag is-rounded' }, tasks.length),
-      step === 'plan' ? el('button', { class: 'button is-small is-quiet add', onclick: newTask }, icon('plus'), el('span', {}, 'Add task')) : null),
+      el('div', { class: 'col-actions' },
+        step === 'plan' ? el('button', { class: 'button is-small is-quiet', onclick: newTask }, icon('plus'), el('span', {}, 'Add task')) : null,
+        step === 'done' ? null : el('button', { class: 'button is-small is-quiet', title: `${STEP_NAMES[step]} settings`, 'aria-label': `${STEP_NAMES[step]} settings`, onclick: () => openStep(project, step) }, icon('settings')))),
     el('div', { class: 'col-agent muted' }, byId(S.agents, project.steps[step]?.agent_id)?.name ?? ''),
     cards);
   column.style.setProperty('--col-color', color);

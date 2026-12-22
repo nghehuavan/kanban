@@ -31,6 +31,7 @@ let connectedBefore = false;
 function connect() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
   ws.onopen = () => {
+    if (connectedBefore && S.dev) return location.reload(); // nodemon restarted the server after a change
     // Catch up on what happened while disconnected
     if (connectedBefore && currentProject()) { loadTasks().catch(() => {}); syncTask(); }
     connectedBefore = true;
@@ -41,11 +42,13 @@ function connect() {
     if (type === 'task_deleted' && S.tasks.delete(payload.id)) renderBoard();
     onEvent(type, payload);
   };
-  ws.onclose = () => setTimeout(connect, 1500);
+  ws.onclose = () => setTimeout(connect, S.dev ? 300 : 1500);
 }
 
 const [meta] = await Promise.all([api('GET', '/api/meta'), reloadAll()]);
 S.home = meta.home;
+S.stepRules = meta.step_rules;
+S.dev = meta.dev;
 connect();
 const saved = Number(localStorage.getItem('projectId'));
 await selectProject((S.projects.find((p) => p.id === saved) || S.projects[0])?.id ?? null);

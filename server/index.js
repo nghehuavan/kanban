@@ -10,6 +10,7 @@ import { UPLOAD_DIR, markInterrupted } from './db.js';
 import * as files from './files.js';
 import * as settings from './settings.js';
 import * as tasks from './tasks.js';
+import { STEP_RULES } from './workflow.js';
 
 const PORT = Number(process.env.PORT || 6789);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -55,7 +56,7 @@ route('delete', '/api/skill-groups/:id', settings.deleteGroup);
 crud('/api/projects', settings.listProjects, settings.saveProject, tasks.deleteProject);
 route('get', '/api/models/:type', (id, body, req) => settings.listModels(req.params.type));
 
-route('get', '/api/meta', () => ({ home: os.homedir() }));
+route('get', '/api/meta', () => ({ home: os.homedir(), step_rules: STEP_RULES, dev: process.env.KANBAN_DEV === '1' }));
 route('get', '/api/fs/list', (id, body, req) => files.listFolders(String(req.query.path || ''), req.query.hidden === '1'));
 route('get', '/api/projects/:id/files', (id, body, req) => files.suggestFiles(settings.getProject(id).path, String(req.query.q || '')));
 

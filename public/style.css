@@ -63,7 +63,7 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .col-head { display: flex; align-items: center; gap: 6px; padding: 8px 6px 4px 10px; font-weight: 500; font-size: 12.5px; min-height: 42px; }
 .col-head > .icon { color: var(--col-color); }
 .col-head .tag { background: none; color: var(--muted); padding: 0 2px; }
-.col-head .add { margin-left: auto; }
+.col-actions { display: flex; align-items: center; margin-left: auto; }
 .cards { flex: 1; overflow-y: auto; padding: 4px 8px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 60px; }
 .col-agent { padding: 0 10px 4px; min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cards .card { flex-shrink: 0; margin: 0; background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px;
@@ -209,6 +209,10 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .switch:checked::after { transform: translateX(14px); }
 .switch:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
+/* Project and step settings */
+.form-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.built-in-rules { color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 /* Skill picker */
 .step-agents { min-width: 0; padding: 0; border: 0; }
 .skill-picker { min-width: 0; }
@@ -218,7 +222,8 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .skill-bar .input { flex: 1; min-width: 0; }
 .skill-list { margin-top: 6px; max-height: 320px; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 4px; }
 .skill-list > .muted { padding: 8px 10px; }
-.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(5, 46px); align-items: center; padding: 0 9px; border-radius: 4px; }
+.skill-row { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, 64px); align-items: center; padding: 0 9px; border-radius: 4px; }
+.skill-list.is-single .skill-row { grid-template-columns: minmax(0, 1fr) 46px; }
 .skill-row > label { display: flex; justify-content: center; padding: 7px 0; cursor: pointer; }
 .skill-head { position: sticky; top: -4px; z-index: 1; margin: -4px -4px 2px; padding: 6px 13px; border-radius: 0; background: var(--surface); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; text-align: center; }
 .skill-row:not(.skill-head):hover { background: var(--surface-3); }
@@ -253,6 +258,6 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
   .form-grid, .form-grid.is-three { grid-template-columns: 1fr; }
   #modal.is-roles .modal-card-body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .role-list { max-height: 150px; border-right: 0; border-bottom: 1px solid var(--line); }
-  .skill-row { grid-template-columns: minmax(0, 1fr) repeat(5, 38px); }
+  .skill-row { grid-template-columns: minmax(0, 1fr) repeat(4, 46px); }
   .path-row { flex-wrap: wrap; } .path-row .input { flex-basis: 100%; }
 }
