@@ -1,5 +1,5 @@
 // Projects: the list, the form, the settings of one step, and the skill and folder pickers they use
-import { S, STEPS, STEP_NAMES, reload, currentProject, byId } from './store.js';
+import { S, STEPS, STEP_NAMES, reload, currentProject } from './store.js';
 import { $, el, icon, api, field, requiredField, withLoading, toast, fold, tabs, openModal, closeModal, askConfirm, cancelButton } from './ui.js';
 import { groupOptions, groupIcon } from './settings.js';
 import { renderBoard } from './board.js';
@@ -47,16 +47,7 @@ export function openProject(project) {
     S.agents.map((a) => el('option', { value: a.id, selected: a.id === p.steps[step].agent_id }, a.name)))]));
   const prompt = el('textarea', { rows: 5, placeholder: 'What every step should know about this project…' }, p.prompt);
   const rules = el('textarea', { rows: 5, placeholder: 'Rules every step must follow in this project…' }, p.rules);
-  const skillsOf = (steps) => Object.fromEntries(STEPS.map((step) => [step, steps[step].skill_ids]));
-  const skills = skillPicker(skillsOf(p.steps), { help: 'Choose the steps that receive each skill. The fixed rules of a step win over its skills.' });
-  // Copying only fills in the form. Nothing changes until it is saved.
-  const others = S.projects.filter((x) => x.id !== p.id);
-  const copy = el('select', { onchange: () => {
-    const from = byId(S.projects, Number(copy.value));
-    if (!from) return;
-    for (const step of STEPS) agents[step].value = from.steps[step].agent_id;
-    skills.set(skillsOf(from.steps));
-  } }, el('option', { value: '' }, 'Choose a project…'), others.map((x) => el('option', { value: x.id }, x.name)));
+  const skills = skillPicker(Object.fromEntries(STEPS.map((step) => [step, p.steps[step].skill_ids])), { help: 'Choose the steps that receive each skill. The fixed rules of a step win over its skills.' });
   const body = () => ({
     path: folder.value.trim(), name: name.value.trim(), prompt: prompt.value.trim(), rules: rules.value.trim(),
     steps: Object.fromEntries(STEPS.map((step) => [step, { agent_id: Number(agents[step].value) || null, skill_ids: skills.ids(step) }])),
@@ -65,7 +56,6 @@ export function openProject(project) {
   const general = el('div', { class: 'form-stack' },
     el('div', { class: 'field' }, el('label', { class: 'label', for: 'project-dir' }, 'Project folder'), el('div', { class: 'path-row' }, folder, choose)),
     field('Project name', name),
-    others.length ? field('Copy agents and skills from', copy) : null,
     el('fieldset', { class: 'step-agents' }, el('legend', { class: 'label' }, 'AI agent of each step'),
       el('div', { class: 'form-grid' }, STEPS.map((s) => field(STEP_NAMES[s], agents[s]))),
       el('p', { class: 'help' }, 'A task can use another agent for one of its steps.')),
@@ -134,14 +124,9 @@ const defaultSkillIds = (step) => S.skills.filter((s) => stepOfGroup(s.group_id)
 /** selected: { plan: [skill ids], coding: … }, with a list for each of the given steps */
 function skillPicker(selected, { help, steps = STEPS }) {
   const single = steps.length === 1;
-  let chosen; // step -> Set of skill ids
-  let opened; // groups shown open; those with a selected skill start open
-  function load(ids) {
-    chosen = Object.fromEntries(steps.map((step) => [step, new Set(ids[step])]));
-    opened = new Set(S.skills.filter((s) => isChosen(s.id)).map((s) => s.group_id));
-  }
+  const chosen = Object.fromEntries(steps.map((step) => [step, new Set(selected[step])])); // step -> Set of skill ids
   const isChosen = (id) => steps.some((step) => chosen[step].has(id));
-  load(selected);
+  const opened = new Set(S.skills.filter((s) => isChosen(s.id)).map((s) => s.group_id)); // groups shown open; those with a selected skill start open
   const search = el('input', { class: 'input is-small', type: 'search', placeholder: 'Search skills', 'aria-label': 'Search skills' });
   const filter = el('select', { 'aria-label': 'Filter by group' });
   const list = el('div', { class: `skill-list ${single ? 'is-single' : ''}` });
@@ -229,7 +214,6 @@ function skillPicker(selected, { help, steps = STEPS }) {
   return {
     node,
     ids: (step) => [...chosen[step]].sort((a, b) => a - b),
-    set: (ids) => { load(ids); render(); },
   };
 }
 

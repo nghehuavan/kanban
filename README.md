@@ -62,7 +62,7 @@ They are stored in the database with the task, not in the project folder. Coding
 | Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project. The skills are the same as in the project settings |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
-A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them, or copy the agents and skills of another project.
+A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them.
 
 Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills.
 
