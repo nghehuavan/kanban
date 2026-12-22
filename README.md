@@ -27,7 +27,7 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 | --- | --- |
 | Not started | Run it, or return to an earlier step |
 | Running | Stop it |
-| Needs input | Reply, or run it again |
+| Has Q/A | Reply, or run it again |
 | Finished (Plan, Coding) / Passed (Review, Test) | Move to the next step, run again, or return |
 | Failed (Review, Test) | Return to Coding or another earlier step, or run again |
 | Error or Stopped | Run it again. The task stays locked until a run succeeds |
@@ -100,6 +100,7 @@ Agents run without a terminal, so the CLI cannot ask you for permission, and a r
 
 - **Off**: the CLI's own settings decide. Coding and Test may be refused when they edit files or run commands; the run log says what was refused.
 - **On**: every step using that agent works without any permission check. To limit it, turn it off, or create two agents and use the approved one only for the steps that need it.
+- **On, but your organization forbids skipping the checks**: Claude may still edit files in the project, except those the policy protects. Commands may be refused; allow the ones a step needs in the extra arguments, e.g. `--allowedTools "Bash(npm test *)"`.
 
 "Do not change files" for Plan and Review is an instruction, not a lock.
 

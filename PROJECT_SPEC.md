@@ -164,6 +164,7 @@ Agent chạy không có terminal nên CLI không hỏi quyền được.
 
 - **Tắt:** cài đặt riêng của CLI quyết định. Coding và Test có thể bị từ chối khi sửa file hoặc chạy lệnh; log ghi rõ lệnh nào bị từ chối.
 - **Bật:** thêm `--dangerously-skip-permissions`. Mọi bước dùng agent này làm việc không qua kiểm tra quyền. Giao diện phải cảnh báo.
+- **Bật, nhưng tổ chức cấm bỏ qua kiểm tra quyền:** Claude chuyển sang `acceptEdits`: sửa được file trong project, các luật cấm vẫn có hiệu lực, lệnh khác có thể bị từ chối và phải cho phép riêng bằng `--allowedTools` trong `extra_args`.
 
 Cách dùng nên khuyến nghị: tạo hai agent và chỉ gán agent đã bật cho bước thật sự cần.
 
@@ -257,7 +258,7 @@ Task có tiêu đề, mô tả, cột hiện tại (`step`) và thứ tự (`pos
 | --- | --- | --- |
 | `idle` | Not started | Chưa chạy |
 | `running` | Running | Đang chạy |
-| `waiting` | Needs input | Agent cần trả lời |
+| `waiting` | Has Q/A | Agent cần trả lời |
 | `done` | Finished (Plan, Coding); Passed hoặc Failed (Review, Test) | Có kết quả hoàn chỉnh |
 | `error` | Error | Lỗi |
 | `stopped` | Stopped | Người dùng đã dừng |
@@ -381,7 +382,7 @@ Agent phải kết thúc bằng đúng một dòng:
 
 ### Lệnh CLI
 
-Tham số chung: `--output-format stream-json --add-dir <thư mục upload>`, cộng `--model` và `--effort` nếu có, và `--dangerously-skip-permissions` nếu bật auto-approve. `--effort` gõ trong `extra_args` thắng giá trị của agent. Claude có `lean` thì thêm `--strict-mcp-config --disable-slash-commands`; cài đặt, hook và quy tắc quyền của CLI vẫn được nạp, vì chúng có thể đang bảo vệ file.
+Tham số chung: `--output-format stream-json --add-dir <thư mục upload>`, cộng `--model` và `--effort` nếu có, và `--dangerously-skip-permissions` nếu bật auto-approve (Claude thêm `--permission-mode acceptEdits`, trừ khi `extra_args` đã có `--permission-mode`). `--effort` gõ trong `extra_args` thắng giá trị của agent. Claude có `lean` thì thêm `--strict-mcp-config --disable-slash-commands`; cài đặt, hook và quy tắc quyền của CLI vẫn được nạp, vì chúng có thể đang bảo vệ file.
 
 | | Claude | Antigravity |
 | --- | --- | --- |
@@ -886,7 +887,7 @@ export function decideOutcome({ step, stopped, cliError, texts, denials, asked }
   const { marker, body } = splitMarker(texts.at(-1));
   const result = body || stripMarker(texts.at(-2)); // the marker may come alone in its own message
   const denied = denials.length
-    ? `Permission denied: ${denials.join('; ')}.\nTo allow it, turn on "Auto-approve permissions" for the AI agent of this step, or allow it in the CLI's own settings.`
+    ? `Permission denied: ${denials.join('; ')}.\nA reply does not grant permission. Turn on "Auto-approve permissions" for the AI agent of this step. If it is on already, a policy on this computer limits it: allow the exact command in the extra arguments of the agent, e.g. --allowedTools "Bash(npm test *)", unless the policy forbids it. Then run the step again.`
     : '';
 
   if (cliError) return end('error', [cliError, denied].filter(Boolean).join('\n'));

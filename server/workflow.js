@@ -153,7 +153,7 @@ export function decideOutcome({ step, stopped, cliError, texts, denials, asked }
   const { marker, body } = splitMarker(texts.at(-1));
   const result = body || stripMarker(texts.at(-2)); // the marker may come alone in its own message
   const denied = denials.length
-    ? `Permission denied: ${denials.join('; ')}.\nTo allow it, turn on "Auto-approve permissions" for the AI agent of this step, or allow it in the CLI's own settings.`
+    ? `Permission denied: ${denials.join('; ')}.\nA reply does not grant permission. Turn on "Auto-approve permissions" for the AI agent of this step. If it is on already, a policy on this computer limits it: allow the exact command in the extra arguments of the agent, e.g. --allowedTools "Bash(npm test *)", unless the policy forbids it. Then run the step again.`
     : '';
 
   if (cliError) return end('error', [cliError, denied].filter(Boolean).join('\n'));

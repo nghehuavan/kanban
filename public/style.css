@@ -2,7 +2,7 @@
 :root {
   --bulma-link-h: 215deg; --bulma-link-s: 90%; --bulma-link-l: 56%;
   --bulma-control-height: 2.3em; --bulma-control-padding-vertical: calc(0.4em - 1px); --bulma-control-padding-horizontal: calc(0.7em - 1px);
-  --bulma-control-line-height: 1.4; --bulma-radius: 4px; --bulma-radius-small: 3px; --bulma-button-weight: 400;
+  --bulma-control-line-height: 1.4; --bulma-radius: 4px; --bulma-radius-small: 3px; --button-radius: 8px; --bulma-button-weight: 400;
   --surface: var(--bulma-scheme-main); --surface-2: var(--bulma-scheme-main-bis); --surface-3: var(--bulma-scheme-main-ter);
   --line: var(--bulma-border-weak); --muted: var(--bulma-text-weak); --accent: hsl(215, 90%, 56%); --accent-soft: hsla(215, 90%, 56%, .13);
   --danger: #ff6b76; --warn: #ffb547;
@@ -15,6 +15,7 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .spacer { flex: 1; }
 .icon svg { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .button { font-weight: 400; box-shadow: none; }
+.button, .button.is-small:not(.is-rounded), #project-list button { border-radius: var(--button-radius); }
 .button.is-small, .input.is-small, .select.is-small select { font-size: 12px; }
 .select.is-small:not(.is-multiple) { height: auto; }
 .input, .textarea, .select select { box-shadow: none; }

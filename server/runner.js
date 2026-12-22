@@ -20,6 +20,8 @@ export function buildCommand(agent, { prompt, sessionId }) {
   if (agent.effort && !extra.some((a) => /^--?effort(=|$)/.test(a))) args.push('--effort', agent.effort);
   if (agent.auto_approve) args.push('--dangerously-skip-permissions');
   if (agent.type === 'claude') {
+    // An organization can forbid skipping the permission checks. The CLI then uses this mode, which still allows editing files in the project.
+    if (agent.auto_approve && !extra.some((a) => /^--permission-mode(=|$)/.test(a))) args.push('--permission-mode', 'acceptEdits');
     // MCP servers and skills of the user's own setup cost thousands of tokens in every session.
     // Settings, hooks and permission rules still load, because they may protect files.
     if (agent.lean) args.push('--strict-mcp-config', '--disable-slash-commands');

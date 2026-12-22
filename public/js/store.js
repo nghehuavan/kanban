@@ -26,7 +26,7 @@ export function stateOf(row) {
   return {
     idle: { key: 'idle', icon: null, label: 'Not started' },
     running: { key: 'running', icon: 'loading', label: 'Running' },
-    waiting: { key: 'waiting', icon: 'question', label: 'Needs input' },
+    waiting: { key: 'waiting', icon: 'question', label: 'Has Q/A' },
     error: { key: 'error', icon: 'warning', label: 'Error' },
     stopped: { key: 'stopped', icon: 'stop', label: 'Stopped' },
   }[row.state];
