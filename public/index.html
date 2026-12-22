@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Kanban</title>
+  <link rel="stylesheet" href="/vendor/bulma/bulma.min.css" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <aside id="sidebar" class="menu">
+    <div class="brand"><span class="icon" data-icon="board"></span>AI Kanban</div>
+    <p class="menu-label">Projects</p>
+    <ul id="project-list" class="menu-list"></ul>
+    <button id="btn-add-project" class="button is-quiet"><span class="icon" data-icon="plus"></span><span>Add project</span></button>
+    <div class="spacer"></div>
+    <button id="btn-agents" class="button is-quiet"><span class="icon" data-icon="robot"></span><span>AI Agents</span></button>
+    <button id="btn-brains" class="button is-quiet"><span class="icon" data-icon="brain"></span><span>AI Brains</span></button>
+  </aside>
+
+  <main id="main">
+    <header id="board-header" class="hidden">
+      <div class="header-info">
+        <h1 id="project-name" class="title is-5"></h1>
+        <div id="project-path" class="muted"></div>
+      </div>
+      <div class="header-actions">
+        <span class="header-meta" title="Default agent for new tasks"><span class="icon" data-icon="robot"></span><span class="muted">Agent</span><span id="project-agent"></span></span>
+        <span class="header-meta" title="Default brain for new tasks"><span class="icon" data-icon="brain"></span><span class="muted">Brain</span><span id="project-brain"></span></span>
+        <button id="btn-project-settings" class="button is-quiet" title="Project settings"><span class="icon" data-icon="settings"></span><span>Settings</span></button>
+      </div>
+    </header>
+    <div id="empty" class="empty">Select or add a project to get started.</div>
+    <section id="board" class="hidden"></section>
+  </main>
+
+  <!-- Task details -->
+  <div id="task-panel" class="drawer hidden">
+    <div class="drawer-head">
+      <input id="task-title" class="input title-input" aria-label="Task title" />
+      <button id="btn-task-del" class="button is-quiet is-del" title="Delete task" aria-label="Delete task"><span class="icon" data-icon="trash"></span></button>
+      <button class="button is-quiet" data-close="task-panel" title="Close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
+    </div>
+    <div class="drawer-info">
+      <div class="form-grid is-three">
+        <div class="field">
+          <label class="label" for="task-status">Status</label>
+          <div class="select is-fullwidth"><select id="task-status"></select></div>
+        </div>
+        <div class="field">
+          <label class="label" for="task-agent">Agent</label>
+          <div class="select is-fullwidth"><select id="task-agent"></select></div>
+        </div>
+        <div class="field">
+          <label class="label" for="task-brain">Brain</label>
+          <div class="select is-fullwidth"><select id="task-brain"></select></div>
+        </div>
+      </div>
+      <details id="desc-box">
+        <summary>Description</summary>
+        <textarea id="task-desc" class="textarea" rows="3" placeholder="Describe the task…" aria-label="Description"></textarea>
+      </details>
+    </div>
+    <div id="chat"></div>
+    <div id="composer">
+      <div id="mention-box" class="hidden"></div>
+      <div class="composer-box">
+        <div id="attach-list"></div>
+        <textarea id="msg-input" rows="2" placeholder="Message the agent… type @ to pick a file" aria-label="Message to agent"></textarea>
+        <div class="composer-actions">
+          <label class="button is-small is-quiet"><span class="icon" data-icon="clip"></span><span>Attach</span><input id="file-input" type="file" multiple hidden /></label>
+          <span id="task-state" class="tag"></span>
+          <span class="spacer"></span>
+          <button id="btn-stop" class="button is-small is-danger is-outlined hidden"><span class="icon" data-icon="stop"></span><span>Stop</span></button>
+          <button id="btn-send" class="button is-small is-link"><span class="icon" data-icon="send"></span><span>Send</span></button>
+        </div>
+      </div>
+      <p class="help">Drop files or paste images to attach · Ctrl/⌘ + Enter to send</p>
+      <div id="drop-overlay" class="hidden">Drop files here</div>
+    </div>
+  </div>
+
+  <!-- Shared modal -->
+  <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-background" data-close="modal"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p id="modal-title" class="modal-card-title"></p>
+        <button class="delete" data-close="modal" aria-label="Close"></button>
+      </header>
+      <section id="modal-body" class="modal-card-body"></section>
+      <footer id="modal-foot" class="modal-card-foot"></footer>
+    </div>
+  </div>
+
+  <!-- Confirmation box -->
+  <div id="confirm" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="confirm-text">
+    <div class="modal-background" data-confirm="no"></div>
+    <div class="modal-content">
+      <div class="box">
+        <p id="confirm-text"></p>
+        <div class="buttons is-right">
+          <button class="button" data-confirm="no">Cancel</button>
+          <button id="confirm-yes" class="button is-danger" data-confirm="yes">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="notification hidden" role="status"></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
