@@ -31,7 +31,7 @@ export function actionsFor(step, row) {
 }
 
 // ---------- What an agent is told ----------
-// These rules are not a setting, because the later steps depend on the document of the earlier ones. A project can only add to them.
+// These rules are not a setting, because the later steps depend on the document of the earlier ones. The rules and prompt of a project win over them.
 export const STEP_RULES = {
   plan: `You are a senior software architect. Write the plan for this task.
 - Do not change any file.
@@ -88,11 +88,12 @@ export function buildPrompt({ project, step, task, skills, documents, returned, 
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task.'),
-    section('step_rules', 'These rules win over the skills and the project rules.', STEP_RULES[step]),
-    own.rules && section('custom_step_rules', 'More rules for this step in this project. They win over the step prompt, the project rules and the skills, but not over the step rules.', own.rules),
-    own.prompt && section('step_prompt', 'How to do this step in this project. It wins over the project rules and the skills, but not over the rules above.', own.prompt),
+    project.rules && section('project_rules', 'Rules of this project for every step. They win over the project prompt, the rules and prompt of the step, and the skills.', project.rules),
+    project.prompt && section('project_prompt', 'Instructions of this project for every step. They win over the rules and prompt of the step, and the skills, but not over the project rules.', project.prompt),
+    section('step_rules', 'These rules win over the skills, but not over the project rules and the project prompt.', STEP_RULES[step]),
+    own.rules && section('custom_step_rules', 'More rules for this step in this project. They win over the step prompt and the skills, but not over the rules above.', own.rules),
+    own.prompt && section('step_prompt', 'How to do this step in this project. It wins over the skills, but not over anything above.', own.prompt),
     skills.length && section('skills', 'Guidelines to follow within the step rules. Where they disagree, the more specific one wins.', skills.map((s) => `\n# ${s.name}\n${s.content}`).join('\n')),
-    project.prompt && section('project_rules', 'These rules win over the skills, but not over the step rules.', project.prompt),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),

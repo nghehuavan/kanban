@@ -34,7 +34,7 @@ export async function loadTasks() {
 
 /** The same form adds a project (no argument) or changes one */
 export function openProject(project) {
-  const p = project || { name: '', path: '', prompt: '', steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: S.agents[0]?.id, skill_ids: defaultSkillIds(s) }])) };
+  const p = project || { name: '', path: '', prompt: '', rules: '', steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: S.agents[0]?.id, skill_ids: defaultSkillIds(s) }])) };
   const folder = el('input', { id: 'project-dir', class: 'input', value: p.path, placeholder: 'Full path of the folder' });
   const choose = el('button', { class: 'button', type: 'button', onclick: async () => {
     const dir = await chooseFolder(folder.value.trim());
@@ -45,7 +45,8 @@ export function openProject(project) {
   const agents = Object.fromEntries(STEPS.map((step) => [step, el('select', {},
     S.agents.length ? [] : el('option', { value: '' }, 'Add one in AI Agents first'),
     S.agents.map((a) => el('option', { value: a.id, selected: a.id === p.steps[step].agent_id }, a.name)))]));
-  const prompt = el('textarea', { rows: 5, placeholder: 'Rules every step must follow in this project…' }, p.prompt);
+  const prompt = el('textarea', { rows: 5, placeholder: 'What every step should know about this project…' }, p.prompt);
+  const rules = el('textarea', { rows: 5, placeholder: 'Rules every step must follow in this project…' }, p.rules);
   const skillsOf = (steps) => Object.fromEntries(STEPS.map((step) => [step, steps[step].skill_ids]));
   const skills = skillPicker(skillsOf(p.steps), { help: 'Choose the steps that receive each skill. The fixed rules of a step win over its skills.' });
   // Copying only fills in the form. Nothing changes until it is saved.
@@ -57,7 +58,7 @@ export function openProject(project) {
     skills.set(skillsOf(from.steps));
   } }, el('option', { value: '' }, 'Choose a project…'), others.map((x) => el('option', { value: x.id }, x.name)));
   const body = () => ({
-    path: folder.value.trim(), name: name.value.trim(), prompt: prompt.value.trim(),
+    path: folder.value.trim(), name: name.value.trim(), prompt: prompt.value.trim(), rules: rules.value.trim(),
     steps: Object.fromEntries(STEPS.map((step) => [step, { agent_id: Number(agents[step].value) || null, skill_ids: skills.ids(step) }])),
   });
   const save = el('button', { class: 'button is-link', type: 'submit', form: 'project-form' }, project ? 'Save' : 'Add project');
@@ -68,7 +69,8 @@ export function openProject(project) {
     el('fieldset', { class: 'step-agents' }, el('legend', { class: 'label' }, 'AI agent of each step'),
       el('div', { class: 'form-grid' }, STEPS.map((s) => field(STEP_NAMES[s], agents[s]))),
       el('p', { class: 'help' }, 'A task can use another agent for one of its steps.')),
-    field('Project prompt', prompt, { extra: el('p', { class: 'help' }, 'Sent to every step in this project. Leave empty to send nothing.') }));
+    field('Project prompt', prompt, { extra: el('p', { class: 'help' }, 'Sent to every step in this project. It wins over the rules and prompt of a step. Leave empty to send nothing.') }),
+    field('Project rules', rules, { extra: el('p', { class: 'help' }, 'Sent to every step in this project. They win over the project prompt and everything set for a step, including its built-in rules. Leave empty to send nothing.') }));
   const form = el('form', { id: 'project-form', class: 'form-stack', novalidate: true, onsubmit: (e) => {
     e.preventDefault();
     if (save.disabled) return;

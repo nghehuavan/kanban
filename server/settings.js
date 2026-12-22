@@ -140,10 +140,10 @@ export const getProject = (id) => toProject(need('projects', id, 'Project'));
 /** Only the given steps and fields change, but every step of a new project needs an agent */
 export const saveProject = db.transaction((id, body) => {
   const cur = id ? need('projects', id, 'Project') : null;
-  const p = { id: 0, name: '', path: '', prompt: '', ...cur, ...pickText(body, ['name', 'path', 'prompt']) };
+  const p = { id: 0, name: '', path: '', prompt: '', rules: '', ...cur, ...pickText(body, ['name', 'path', 'prompt', 'rules']) };
   if (p.path !== cur?.path && !(path.isAbsolute(p.path) && isDirectory(p.path))) throw httpError(400, 'Folder does not exist');
   p.name ||= path.basename(p.path) || p.path;
-  p.id = store('projects', ['name', 'path', 'prompt'], p);
+  p.id = store('projects', ['name', 'path', 'prompt', 'rules'], p);
   for (const step of STEPS) {
     const given = body.steps?.[step] ?? {};
     const { agent_id: agentId, skill_ids: skillIds } = given;

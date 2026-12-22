@@ -78,6 +78,7 @@ public/
   js/projects.js       Danh sách và form project, bảng chọn skill, bộ chọn thư mục
   js/settings.js       Trình sửa skill và AI agent
 test/app.test.js       Chạy server thật với CLI giả
+test/project-rules.test.js  Rule của project: lưu trữ và vị trí trong prompt
 data/                  kanban.db, uploads/ (không commit)
 ```
 
@@ -90,7 +91,7 @@ data/                  kanban.db, uploads/ (không commit)
 | **AI Agent** | Chạy bằng gì? | CLI, model, effort, quyền |
 | **Skill** | Theo hướng dẫn nào? | Một đoạn hướng dẫn Markdown, thuộc một nhóm |
 | **Bước** | Được làm gì, trả về gì? | Rule cố định trong mã; mỗi project thêm được prompt và rule riêng |
-| **Project** | Làm ở đâu, mỗi bước dùng gì? | Thư mục, prompt chung; mỗi bước một agent và nhiều skill |
+| **Project** | Làm ở đâu, mỗi bước dùng gì? | Thư mục, prompt và rule chung; mỗi bước một agent và nhiều skill |
 | **Task** | Làm việc gì? | Tiêu đề, mô tả; đổi được agent cho từng bước |
 
 ```
@@ -102,7 +103,7 @@ Project 1 ──< 4 project_steps >── 1 Agent        (agent mặc định c�
       1 ──< n messages
 ```
 
-**Thứ tự ưu tiên khi các chỉ dẫn mâu thuẫn:** lời người dùng trong task > rule cố định của bước > rule riêng của bước > prompt của bước > prompt của project > skill.
+**Thứ tự ưu tiên khi các chỉ dẫn mâu thuẫn:** lời người dùng trong task > rule của project > prompt của project > rule cố định của bước > rule riêng của bước > prompt của bước > skill.
 
 Ràng buộc khi xóa:
 
@@ -200,7 +201,8 @@ Cấu trúc chung là `## Before coding`, `## Rules`, `## Checks`, mỗi mục l
 | --- | --- |
 | `path` | Đường dẫn tuyệt đối tới thư mục có thật. Kiểm tra khi tạo và khi đổi |
 | `name` | Rỗng thì lấy tên thư mục |
-| `prompt` | Tùy chọn. Quy tắc cho mọi bước, thắng skill nhưng không thắng rule của bước |
+| `rules` | Tùy chọn. Rule cho mọi bước, thắng prompt của project, mọi rule và prompt của bước, và skill; rỗng thì không gửi |
+| `prompt` | Tùy chọn. Chỉ dẫn cho mọi bước, thắng mọi rule và prompt của bước, và skill, nhưng không thắng `rules` của project; rỗng thì không gửi |
 | `steps` | `{ plan, coding, review, test }`, mỗi bước gồm `agent_id`, `prompt`, `rules` và `skill_ids` |
 | `steps.*.agent_id` | Bắt buộc cho cả bốn bước khi tạo, phải tồn tại |
 | `steps.*.prompt`, `steps.*.rules` | Tùy chọn. Chỉ gửi cho bước đó; rỗng thì không gửi |
@@ -323,19 +325,20 @@ Mỗi phần nằm trong một thẻ. Phần không có dữ liệu thì bỏ. M
 | Thứ tự | Thẻ | Nội dung |
 | --- | --- | --- |
 | 1 | `role` | Bước đang làm và ngôn ngữ |
-| 2 | `step_rules` | Rule cố định của bước. Thắng skill và prompt của project |
-| 3 | `custom_step_rules` | Rule riêng của bước trong project |
-| 4 | `step_prompt` | Prompt riêng của bước trong project |
-| 5 | `skills` | Skill của bước |
-| 6 | `project_rules` | Prompt của project. Thắng skill |
-| 7 | `task` | Tiêu đề, mô tả |
-| 8 | `document name="plan.md"`, `document name="coding.md"`… | Tài liệu của các bước trước |
-| 9 | `returned_work` | Báo cáo của bước đã trả task về |
-| 10 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
-| 11 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
-| 12 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
-| 13 | `attached_files` | Đường dẫn file đính kèm |
-| 14 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
+| 2 | `project_rules` | Rule của project. Thắng mọi phần khác trừ `user_input` |
+| 3 | `project_prompt` | Prompt của project. Thắng rule và prompt của bước, và skill |
+| 4 | `step_rules` | Rule cố định của bước. Thắng rule riêng, prompt của bước và skill |
+| 5 | `custom_step_rules` | Rule riêng của bước trong project |
+| 6 | `step_prompt` | Prompt riêng của bước trong project |
+| 7 | `skills` | Skill của bước |
+| 8 | `task` | Tiêu đề, mô tả |
+| 9 | `document name="plan.md"`, `document name="coding.md"`… | Tài liệu của các bước trước |
+| 10 | `returned_work` | Báo cáo của bước đã trả task về |
+| 11 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
+| 12 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
+| 13 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
+| 14 | `attached_files` | Đường dẫn file đính kèm |
+| 15 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
 
 ### Quy ước dòng cuối
 
@@ -455,6 +458,7 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
   "path": "/home/dev/shop",
   "name": "Shop",
   "prompt": "Use Vietnamese in user-facing text.",
+  "rules": "Do not add new packages.",
   "steps": {
     "plan": { "agent_id": 1, "prompt": "", "rules": "", "skill_ids": [1, 2, 24] },
     "coding": { "agent_id": 2, "skill_ids": [3, 24, 31] },
@@ -526,7 +530,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Bảng chọn skill** trong form project: mỗi skill một dòng, bốn cột rộng bằng nhau `Plan`, `Coding`, `Review`, `Test`. Mỗi dòng và mỗi cột có đường kẻ ngăn cách. Có tìm kiếm, lọc theo nhóm hoặc `Selected`; nhóm thu gọn hiện `đã chọn/tổng`, nhóm có skill đã chọn mở sẵn. Nút **Custom skill** tạo rồi chọn ngay: skill thuộc nhóm trùng tên bước chỉ vào bước đó, skill khác vào cả bốn bước.
 
-**Form project** có hai tab, dùng chung một nút Save. Tab **Skills** chứa bảng chọn skill. Tab **General**: thư mục và nút Choose, tên, **Copy agents and skills from** (khi có project khác), bốn ô chọn agent, prompt. Chép từ project khác chỉ điền vào form, bấm Save mới lưu.
+**Form project** có hai tab, dùng chung một nút Save. Tab **Skills** chứa bảng chọn skill. Tab **General**: thư mục và nút Choose, tên, **Copy agents and skills from** (khi có project khác), bốn ô chọn agent, prompt, rule. Chép từ project khác chỉ điền vào form, bấm Save mới lưu.
 
 **Form của bước:** prompt, rule, rule cố định (chỉ đọc, thu gọn) và bảng chọn skill chỉ có một cột cho bước đó. Dữ liệu skill dùng chung với form project.
 
@@ -575,7 +579,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, danh sách 
 - [ ] Hai agent cùng cấu hình có tên khác nhau nhờ hậu tố `_2`.
 - [ ] Không xóa được agent đang là mặc định của một bước. Xóa agent chỉ được task chọn thì task quay về agent của project.
 - [ ] Sửa rồi reset skill có sẵn trả về đúng nội dung file.
-- [ ] Prompt của mỗi bước chỉ chứa skill, prompt và rule của bước đó.
+- [ ] Prompt của mỗi bước chỉ chứa skill, prompt và rule của bước đó, cùng prompt và rule của project nếu có nội dung.
 - [ ] Project mới được chọn sẵn skill của nhóm trùng tên từng bước. Chép từ project khác điền đúng agent và skill.
 - [ ] Không lưu được project khi một bước thiếu agent, có skill không tồn tại, hoặc thư mục không tồn tại.
 
@@ -613,7 +617,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, danh sách 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `project_steps` cũ chưa có `prompt`, `rules` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ chưa có `rules` và bảng `project_steps` cũ chưa có `prompt`, `rules` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS agents (
@@ -644,7 +648,8 @@ CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   path TEXT NOT NULL,
-  prompt TEXT NOT NULL DEFAULT ''
+  prompt TEXT NOT NULL DEFAULT '',
+  rules TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS project_steps (
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -734,7 +739,7 @@ export function actionsFor(step, row) {
 }
 
 // ---------- What an agent is told ----------
-// These rules are not a setting, because the later steps depend on the document of the earlier ones. A project can only add to them.
+// These rules are not a setting, because the later steps depend on the document of the earlier ones. The rules and prompt of a project win over them.
 export const STEP_RULES = {
   plan: `You are a senior software architect. Write the plan for this task.
 - Do not change any file.
@@ -791,11 +796,12 @@ export function buildPrompt({ project, step, task, skills, documents, returned, 
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task.'),
-    section('step_rules', 'These rules win over the skills and the project rules.', STEP_RULES[step]),
-    own.rules && section('custom_step_rules', 'More rules for this step in this project. They win over the step prompt, the project rules and the skills, but not over the step rules.', own.rules),
-    own.prompt && section('step_prompt', 'How to do this step in this project. It wins over the project rules and the skills, but not over the rules above.', own.prompt),
+    project.rules && section('project_rules', 'Rules of this project for every step. They win over the project prompt, the rules and prompt of the step, and the skills.', project.rules),
+    project.prompt && section('project_prompt', 'Instructions of this project for every step. They win over the rules and prompt of the step, and the skills, but not over the project rules.', project.prompt),
+    section('step_rules', 'These rules win over the skills, but not over the project rules and the project prompt.', STEP_RULES[step]),
+    own.rules && section('custom_step_rules', 'More rules for this step in this project. They win over the step prompt and the skills, but not over the rules above.', own.rules),
+    own.prompt && section('step_prompt', 'How to do this step in this project. It wins over the skills, but not over anything above.', own.prompt),
     skills.length && section('skills', 'Guidelines to follow within the step rules. Where they disagree, the more specific one wins.', skills.map((s) => `\n# ${s.name}\n${s.content}`).join('\n')),
-    project.prompt && section('project_rules', 'These rules win over the skills, but not over the step rules.', project.prompt),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),

@@ -44,7 +44,8 @@ const SCHEMA = `
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     path TEXT NOT NULL,
-    prompt TEXT NOT NULL DEFAULT ''
+    prompt TEXT NOT NULL DEFAULT '',
+    rules TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS project_steps (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -100,9 +101,9 @@ const SCHEMA = `
 
 /** CREATE TABLE IF NOT EXISTS does not change a table that is already there */
 function addMissingColumns() {
-  const existing = db.pragma('table_info(project_steps)').map((c) => c.name);
-  for (const name of ['prompt', 'rules']) {
-    if (!existing.includes(name)) db.exec(`ALTER TABLE project_steps ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+  for (const [table, name] of [['projects', 'rules'], ['project_steps', 'prompt'], ['project_steps', 'rules']]) {
+    const exists = db.pragma(`table_info(${table})`).some((c) => c.name === name);
+    if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
   }
 }
 

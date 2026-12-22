@@ -56,13 +56,13 @@ They are stored in the database with the task, not in the project folder. Coding
 | --- | --- |
 | Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added in **Skills** or in the project form |
 | AI Agents | CLI, model, effort, command, extra arguments and permissions |
-| Project | Two tabs. **General**: folder, agent of each step and a prompt for every step. **Skills**: the skills of each step |
+| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Skills**: the skills of each step |
 | Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project. The skills are the same as in the project settings |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
 A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them, or copy the agents and skills of another project.
 
-Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > built-in step rules > rules of the column > prompt of the column > project prompt > skills.
+Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > skills.
 
 ## Permissions
 
@@ -106,6 +106,7 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/projects.js     Project list and form, skill and folder pickers
   js/settings.js     Skills and AI Agents editors
 test/app.test.js     Drives the real server with a fake CLI (no tokens used)
+test/project-rules.test.js  Project rules: storage and place in the prompt
 ```
 
 **Automatic mode later:** listen to the `finished` event in `server/tasks.js` and call `nextStep`, `returnStep` and `runStep`. They enforce the same rules as the buttons; `runCount` can limit the loop.
