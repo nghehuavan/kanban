@@ -5,7 +5,7 @@ import { $, el, icon, api, field, withLoading, toast, fold, askConfirm, openModa
 const KINDS = {
   business: { name: 'Business', icon: 'book', help: 'What the system does, its terms and rules' },
   architecture: { name: 'Architecture', icon: 'server', help: 'How it is built and where code belongs' },
-  coding_style: { name: 'Coding style', icon: 'code', help: 'The conventions the code really follows' },
+  coding_style: { name: 'Coding Style', icon: 'code', help: 'The conventions the code really follows' },
   rules: { name: 'Rules', icon: 'list', help: 'What the step must always or never do' },
   skill: { name: 'Skills', icon: 'spark', help: 'Guides for work that comes back often' },
 };
@@ -58,7 +58,7 @@ export function openKnowledge(project) {
     const agentId = project.steps[key === 'project' ? 'plan' : key].agent_id;
     const agent = el('select', {}, S.agents.map((a) => el('option', { value: a.id, selected: a.id === agentId }, a.name)));
     const prompt = el('textarea', { rows: 3, placeholder: PROMPT_EXAMPLES[key] });
-    const research = el('button', { class: 'button is-link is-small', type: 'button', onclick: () => withLoading(research, () => generate(key)).catch(() => {}).finally(renderRun) }, icon('sparkles'), el('span', {}, 'Research'));
+    const research = el('button', { class: 'button is-link is-small', type: 'button', onclick: () => withLoading(research, () => generate(key)).catch(() => { }).finally(renderRun) }, icon('sparkles'), el('span', {}, 'Research'));
     const node = el('div', { class: 'form-stack' },
       el('div', { class: 'knowledge-kinds', role: 'group', 'aria-label': 'What to research' }, choices.map(({ kind, box }) => el('label', { class: 'knowledge-kind' }, box, el('span', {}, el('b', {}, KINDS[kind].name), el('span', { class: 'muted' }, KINDS[kind].help), el('span', { class: 'muted' }, creates(kind)))))),
       field('AI agent', agent),
@@ -66,7 +66,7 @@ export function openKnowledge(project) {
       fold({ name: 'Built-in prompt', iconName: 'info', count: 'For what is chosen', open: false }, [builtIn]).node);
     return { choices, agent, prompt, research, node };
   }
-  const stop = el('button', { class: 'button is-danger is-outlined is-small', type: 'button', onclick: () => withLoading(stop, () => api('POST', `${url}/stop`)).catch(() => {}) }, icon('stop'), el('span', {}, 'Stop'));
+  const stop = el('button', { class: 'button is-danger is-outlined is-small', type: 'button', onclick: () => withLoading(stop, () => api('POST', `${url}/stop`)).catch(() => { }) }, icon('stop'), el('span', {}, 'Stop'));
   const status = el('div', { class: 'knowledge-run' });
   const tabBar = el('div', { class: 'form-tabs', role: 'tablist', 'aria-label': 'Parts' });
   const list = el('div', { class: 'knowledge-list' });
@@ -89,7 +89,7 @@ export function openKnowledge(project) {
 
   // ---- Apply or delete the drafts of the part whose tab is shown ----
   const footerButton = (attrs, action, ...children) => {
-    const button = el('button', { type: 'button', ...attrs, onclick: () => withLoading(button, action).catch(() => {}).finally(renderFooter) }, ...children);
+    const button = el('button', { type: 'button', ...attrs, onclick: () => withLoading(button, action).catch(() => { }).finally(renderFooter) }, ...children);
     return button;
   };
   const apply = footerButton({ class: 'button is-link' }, applyDocuments);
@@ -201,15 +201,19 @@ export function openKnowledge(project) {
       edits.delete(d.id);
       if (d.kind === 'rules') await reload('projects'); // they are also shown in the settings of the step
       show(result);
-    }).catch(() => {}); // api() already showed the reason
+    }).catch(() => { }); // api() already showed the reason
     const current = () => ({ content: text.value, steps: steps.filter((b) => b.checked).map((b) => b.value) });
     const undo = el('button', { class: 'button is-small', type: 'button', onclick: () => { edits.delete(d.id); renderDocuments(); } }, 'Undo changes');
-    const discard = el('button', { class: 'button is-small is-quiet is-del', type: 'button', title: 'Delete this draft', 'aria-label': `Delete the draft of ${d.name}`, onclick: async () => {
-      if (await askConfirm(`Delete the draft of "${d.name}"?${d.content === null ? '' : ' The version in use stays.'}`)) act(discard, '/draft');
-    } }, icon('trash'));
-    const remove = el('button', { class: 'button is-small is-quiet is-del', type: 'button', onclick: async () => {
-      if (await askConfirm(`Delete "${d.name}"? The steps will no longer receive it.`)) act(remove, '');
-    } }, icon('trash'), el('span', {}, 'Delete document'));
+    const discard = el('button', {
+      class: 'button is-small is-quiet is-del', type: 'button', title: 'Delete this draft', 'aria-label': `Delete the draft of ${d.name}`, onclick: async () => {
+        if (await askConfirm(`Delete the draft of "${d.name}"?${d.content === null ? '' : ' The version in use stays.'}`)) act(discard, '/draft');
+      }
+    }, icon('trash'));
+    const remove = el('button', {
+      class: 'button is-small is-quiet is-del', type: 'button', onclick: async () => {
+        if (await askConfirm(`Delete "${d.name}"? The steps will no longer receive it.`)) act(remove, '');
+      }
+    }, icon('trash'), el('span', {}, 'Delete document'));
     function edited() {
       const now = current();
       if (now.content === saved.content && now.steps.join() === saved.steps.join()) edits.delete(d.id);
@@ -248,7 +252,7 @@ export function openKnowledge(project) {
     onRun: (run) => {
       const ended = run.state !== 'running';
       data = { ...data, run };
-      if (ended) load().catch(() => {});
+      if (ended) load().catch(() => { });
       else renderRun();
     },
   };
@@ -256,7 +260,7 @@ export function openKnowledge(project) {
   renderPart();
   load().then(() => { // come back to the part that is being researched
     if (isRunning()) { [tab] = partsOf(data.run); renderPart(); }
-  }).catch(() => {});
+  }).catch(() => { });
   openModal(`Knowledge of ${project.name}`, [node], [clean, el('span', { class: 'spacer' }), el('button', { class: 'button', type: 'button', 'data-close': 'modal' }, 'Close'), apply], { cls: 'is-wide', guard: () => edits.size > 0 });
 }
 
@@ -268,4 +272,4 @@ export function onKnowledge({ project_id: projectId, run }) {
   return run.state === 'done' ? toast(`The knowledge of "${project.name}" is ready to review`, 'is-success') : toast(`The knowledge of "${project.name}" is incomplete. Open Knowledge to see why`);
 }
 /** Catch up after the connection was lost */
-export const syncKnowledge = () => { if (onScreen()) open.load().catch(() => {}); };
+export const syncKnowledge = () => { if (onScreen()) open.load().catch(() => { }); };

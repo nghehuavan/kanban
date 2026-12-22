@@ -24,10 +24,10 @@ const KINDS = {
     role: 'a senior software architect',
     read: 'the package files, entry points, main folders, data model and integrations. Follow two or three real requests or actions through the code to find the data flow and the boundaries.',
     write: 'one document about how the system is built and where new code belongs. At most 80 lines.',
-    outline: ['Stack: languages, frameworks and versions', 'Structure: the main folders and what belongs in each', 'Flow: how a typical request or action passes through the code', 'Data and integrations', 'Boundaries: what must not depend on what', 'Needs confirmation'],
+    outline: ['Stack: languages, frameworks and main libraries, with versions and what each library is used for', 'Structure: the main folders and what belongs in each', 'Flow: how a typical request or action passes through the code', 'Data and integrations', 'Boundaries: what must not depend on what', 'Needs confirmation'],
   },
   coding_style: {
-    name: 'Coding style', steps: ['coding', 'review'],
+    name: 'Coding Style', steps: ['coding', 'review', 'test'],
     role: 'the lead developer of this project',
     read: 'the settings of the formatter, linter and tests, then several files of the same kind in each part of the code. Keep the conventions they share. Where they differ, find the one used most.',
     write: 'one document about the conventions the code really follows. Leave out general advice that fits any project. At most 80 lines.',
@@ -259,7 +259,7 @@ export function generate(projectId, body) {
   };
   const reader = agent.type === 'claude' ? { ...agent, auto_approve: 0, extra_args: agent.extra_args + READ_ONLY } : agent;
   const { child, done } = runCli(reader, { prompt: buildKnowledgePrompt({ project, kinds, targets, prompt, current, background }), sessionId: null, cwd: project.path }, {
-    onSession() {}, onDelta() {},
+    onSession() { }, onDelta() { },
     onTool: (description) => log('tool', description),
     onText: (text) => log('assistant', text.replace(DOCUMENT, '').trim()), // the documents are shown as drafts
   });

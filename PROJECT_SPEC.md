@@ -234,14 +234,14 @@ Agent đọc thư mục project và viết năm loại tài liệu: `business`, 
 | --- | --- | --- |
 | `business` | Business analyst | Plan, Review, Test |
 | `architecture` | Software architect | Plan, Coding, Review |
-| `coding_style` | Lead developer | Coding, Review |
+| `coding_style` | Lead developer | Coding, Review, Test |
 | `rules` | Theo bước | Đúng bước của nó |
 | `skill` | Theo bước | Do agent đề xuất; không có thì mọi bước đã chọn |
 
 Vai theo bước (`STEP_AUTHORS`): Plan là software architect, Coding là software developer, Review là code reviewer, Test là test engineer. Mỗi vai kèm điều cần tìm trong mã nguồn hiện có. Prompt chỉ gửi vai của những phần được chọn; một lượt chạy nhiều phần thì gửi nhiều vai.
 
 - Kết quả nằm ở `draft`. Người dùng sửa rồi bấm **Apply** thì mới chép sang `content`. Prompt của bước chỉ dùng `content`.
-- Tạo lại gửi kèm bản hiện có của phần được chọn (bản nháp nếu có) để cập nhật; Business, Architecture, Coding style không được chọn và tên các skill của bước khác được gửi làm nền. Kết quả giống bản đang dùng thì không tạo nháp mà ghi `Still up to date`. Không đổi `content` và `steps`. Skill được đề xuất mà chưa từng áp dụng bị thay bằng đề xuất mới.
+- Tạo lại gửi kèm bản hiện có của phần được chọn (bản nháp nếu có) để cập nhật; Business, Architecture, Coding Style không được chọn và tên các skill của bước khác được gửi làm nền. Kết quả giống bản đang dùng thì không tạo nháp mà ghi `Still up to date`. Không đổi `content` và `steps`. Skill được đề xuất mà chưa từng áp dụng bị thay bằng đề xuất mới.
 - `rules` không nằm trong `project_knowledge`: bản nháp là `project_steps.rules_draft`, Apply ghi vào `project_steps.rules`, tức ô Rules của bước. Id qua API là `rules-<bước>`. Prompt gửi kèm `STEP_RULES` để agent không lặp lại.
 - Agent trả mọi tài liệu trong tin nhắn cuối, mỗi tài liệu giữa `<knowledge_document kind="…">` và `</knowledge_document>`. Thiếu một loại đã chọn thì lượt chạy là `error`, các loại khác vẫn lưu. Riêng việc không có skill hoặc rule nào chỉ là ghi chú.
 - Mỗi project chạy một lượt tại một thời điểm. Trong lúc chạy không sửa được tài liệu (409). Trạng thái lượt chạy chỉ nằm trong bộ nhớ.
@@ -550,7 +550,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Trình sửa AI Agents:** danh sách và ô tìm bên trái, form bên phải. Mỗi mục giữ bản nháp riêng và hiện `Unsaved`. Đóng khi còn thay đổi thì hỏi lại.
 
-**Hộp thoại Knowledge** mở bằng nút có icon và chữ `Knowledge`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt, prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách tài liệu riêng. Tab hiện số tài liệu, và icon quay khi phần đó đang chạy; mỗi tài liệu sửa được, chọn được bước nhận, và bản nháp có nút xóa ngay trên dòng tên (bản đang dùng, nếu có, được giữ). Chân hộp thoại có **Clean <phần> drafts** và **Apply <phần> (n)**, chỉ tác động lên tab đang mở và luôn hỏi lại. Không có nút cho tất cả các phần. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
+**Hộp thoại Knowledge** mở bằng nút có icon và chữ `Knowledge`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding Style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt, prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách tài liệu riêng. Tab hiện số tài liệu, và icon quay khi phần đó đang chạy; mỗi tài liệu sửa được, chọn được bước nhận, và bản nháp có nút xóa ngay trên dòng tên (bản đang dùng, nếu có, được giữ). Chân hộp thoại có **Clean <phần> drafts** và **Apply <phần> (n)**, chỉ tác động lên tab đang mở và luôn hỏi lại. Không có nút cho tất cả các phần. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
 
 **Form project** có hai tab, dùng chung một nút Save. Tab **Skills** chứa một ô nhập skill cho mọi bước. Tab **General**: thư mục và nút Choose, tên, bốn ô chọn agent, prompt, rule.
 
