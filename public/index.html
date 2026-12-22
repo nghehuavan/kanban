@@ -71,6 +71,7 @@
           <label class="button is-small is-quiet"><span class="icon" data-icon="clip"></span><span>Attach</span><input id="file-input" type="file" multiple hidden /></label>
           <span id="task-state" class="tag"></span>
           <span class="spacer"></span>
+          <button id="btn-restart" class="button is-small is-quiet" title="Clear the conversation and start this task over"><span class="icon" data-icon="restart"></span><span>Restart task</span></button>
           <button id="btn-stop" class="button is-small is-danger is-outlined hidden"><span class="icon" data-icon="stop"></span><span>Stop</span></button>
           <button id="btn-send" class="button is-small is-link"><span class="icon" data-icon="send"></span><span>Send</span></button>
         </div>
@@ -90,6 +91,32 @@
       </header>
       <section id="modal-body" class="modal-card-body"></section>
       <footer id="modal-foot" class="modal-card-foot"></footer>
+    </div>
+  </div>
+
+  <!-- Folder picker, opens above the shared modal -->
+  <div id="picker" class="modal" role="dialog" aria-modal="true" aria-labelledby="picker-title">
+    <div class="modal-background" data-picker="cancel"></div>
+    <div class="modal-card">
+      <header class="modal-card-head">
+        <p id="picker-title" class="modal-card-title">Choose a folder</p>
+        <button class="delete" data-picker="cancel" aria-label="Close"></button>
+      </header>
+      <section class="modal-card-body">
+        <div class="picker-bar">
+          <button id="picker-home" class="button is-small"><span class="icon" data-icon="home"></span><span>Home</span></button>
+          <button id="picker-up" class="button is-small"><span class="icon" data-icon="up"></span><span>Up</span></button>
+          <div id="picker-drive-box" class="select is-small"><select id="picker-drive" aria-label="Drive"></select></div>
+          <input id="picker-filter" class="input is-small" placeholder="Filter folders" aria-label="Filter folders" />
+        </div>
+        <p id="picker-path" aria-live="polite"></p>
+        <div id="picker-list" class="fs-list"></div>
+        <label class="picker-hidden"><input id="picker-hidden" type="checkbox" /> Show hidden folders</label>
+      </section>
+      <footer class="modal-card-foot">
+        <button class="button" data-picker="cancel">Cancel</button>
+        <button id="picker-ok" class="button is-link" data-picker="ok">Choose this folder</button>
+      </footer>
     </div>
   </div>
 

@@ -19,11 +19,12 @@ Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PA
 | --- | --- |
 | AI Agents | Who does the work: name, prompt and skills. **FE Dev** and **BE Dev** are included. Prompt and skills are sent when a conversation starts |
 | AI Brains | What runs the work: CLI (Claude or Antigravity), model, effort (low, medium, high, extra high), command, arguments and permission setting. **claude_default** and **agy_default** are included and use each CLI's own default model and effort. Named automatically: `claude_<model>_<effort>`, `agy_<model>`. An `--effort` in the extra arguments overrides the Effort setting. Antigravity models come from `agy models` |
-| Multiple projects | **Add project**, then browse folders or use Finder (macOS). **Settings** in the project header changes its name, prompt, and the default agent and brain preselected for new tasks, or removes it |
+| Multiple projects | **Add project**, then type the folder path or press **Choose** to open the built-in folder picker (Windows, macOS and Linux). It starts in your home folder. **Settings** in the project header changes its name, prompt, and the default agent and brain preselected for new tasks, or removes it |
 | Project prompt | **Settings** in the project header: rules sent with every message to any agent in that project. Starts with a plan-first rule (`DEFAULT_PROJECT_PROMPT` in `server/presets.js`); edit it, reset it, or clear it to send nothing |
 | Drag-and-drop board | Queue → To Do → In Progress → Review → Done |
 | Switch agent or brain | Pick another one inside a task. A new session starts and recent conversation history is passed to it |
 | Conversations | Each task is one conversation; the agent resumes the same session (`--resume` / `--conversation` / `--session`) |
+| Restart task | Inside a task: deletes its conversation and runs the agent again in a new session from your first request, using the current title, description, agent and project prompt. Stop the agent first if it is running |
 | Attachments | Drop files, paste images (⌘/Ctrl+V) or press **Attach** |
 | File suggestions | Type `@` to find files in the project folder (skips `node_modules`, `.git`, `.env`, keys…) |
 | Agent status on cards | Spinner (working) · question mark (needs input) · check (finished) · triangle (error) |

@@ -38,7 +38,7 @@ export const PRESET_AGENTS = [
 export const DEFAULT_PROJECT_PROMPT = `Working rule: plan first, then execute.
 - If this request involves changing files or running commands with side effects, first read the relevant code (read-only), then write a plan as a normal message before making any change.
 - The plan lists: goal, files to change, ordered steps, risks, and how you will verify the result. Keep it proportional to the size of the work.
-- After writing the plan, carry it out in the same run without waiting for approval, unless something unclear would affect the result; then ask.
+- After writing the plan, carry it out in the same run without waiting for approval. Exceptions: if the user asks for a plan only or wants to review it first, stop after the plan; if something unclear would affect the result, ask.
 - If you need to deviate from the plan, state the updated plan before continuing.
 - For questions or simple replies that change nothing, answer directly without a plan.
 - Write the plan in the language of the task.`;

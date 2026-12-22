@@ -10,9 +10,11 @@ const ICONS = {
   brain: '<path d="M12 5a3 3 0 0 0-5.8-1A3 3 0 0 0 4 9a3.5 3.5 0 0 0 .5 6A3.5 3.5 0 0 0 12 18zM12 5a3 3 0 0 1 5.8-1A3 3 0 0 1 20 9a3.5 3.5 0 0 1-.5 6A3.5 3.5 0 0 1 12 18zM12 5v13"/>',
   folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
   file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>',
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
   up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   clip: '<path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/>',
   send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
+  restart: '<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
   inbox: '<path d="M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
@@ -41,7 +43,7 @@ const AGENT_STATES = {
 const AGENT_TYPES = { claude: 'Claude CLI', antigravity: 'Antigravity CLI', opencode: 'OpenCode CLI' };
 
 // ================= State =================
-const S = { agents: [], brains: [], projects: [], projectId: null, tasks: new Map(), task: null, attachments: [], platform: '' };
+const S = { agents: [], brains: [], projects: [], projectId: null, tasks: new Map(), task: null, attachments: [], home: '' };
 const $ = (sel, root = document) => root.querySelector(sel);
 const el = (tag, attrs = {}, ...children) => {
   const e = document.createElement(tag);
@@ -100,6 +102,7 @@ function connectWS() {
     const { type, payload } = JSON.parse(e.data);
     if (type === 'task') onTaskUpdate(payload);
     else if (type === 'task_deleted') { S.tasks.delete(payload.id); renderBoard(); if (S.task?.id === payload.id) closeTask(); }
+    else if (type === 'task_reset' && S.task?.id === payload.id) { S.task.messages = []; $('#chat').innerHTML = ''; }
     else if (type === 'message' && S.task?.id === payload.task_id) {
       if (payload.role === 'assistant') clearStreaming();
       S.task.messages.push(payload); appendMessage(payload);
@@ -116,7 +119,7 @@ function onTaskUpdate(t) {
 // ================= Projects =================
 async function loadAll() {
   const meta = await api('GET', '/api/meta');
-  S.platform = meta.platform; S.defaultProjectPrompt = meta.defaultProjectPrompt;
+  S.home = meta.home; S.defaultProjectPrompt = meta.defaultProjectPrompt;
   [S.agents, S.brains, S.projects] = await Promise.all([api('GET', '/api/agents'), api('GET', '/api/brains'), api('GET', '/api/projects')]);
   renderProjects();
   const saved = Number(localStorage.getItem('projectId'));
@@ -301,7 +304,7 @@ function renderTaskMeta() {
   const st = AGENT_STATES[t.agent_state] || AGENT_STATES.idle;
   $('#task-state').replaceChildren(...(st.icon ? [icon(st.icon, `c-${t.agent_state}`)] : []), st.label);
   $('#btn-stop').classList.toggle('hidden', t.agent_state !== 'running');
-  $('#btn-send').disabled = t.agent_state === 'running';
+  $('#btn-send').disabled = $('#btn-restart').disabled = t.agent_state === 'running';
 }
 $('#task-title').onchange = (e) => api('PUT', `/api/tasks/${S.task.id}`, { title: e.target.value });
 $('#task-desc').onchange = (e) => api('PUT', `/api/tasks/${S.task.id}`, { description: e.target.value });
@@ -312,6 +315,13 @@ $('#task-agent').onchange = (e) => api('PUT', `/api/tasks/${S.task.id}`, { agent
 $('#task-brain').onchange = (e) => api('PUT', `/api/tasks/${S.task.id}`, { brain_id: idOf(e.target) });
 $('#btn-task-del').onclick = async () => { if (await askConfirm('Delete this task and its conversation?')) { await api('DELETE', `/api/tasks/${S.task.id}`); closeTask(); } };
 $('#btn-stop').onclick = () => api('POST', `/api/tasks/${S.task.id}/stop`);
+
+$('#btn-restart').onclick = async (e) => {
+  const { id } = S.task;
+  const btn = e.currentTarget;
+  if (!await askConfirm('Start this task over? Its conversation will be deleted and the agent will run again from your first request.', 'Restart')) return;
+  try { await withLoading(btn, () => api('POST', `/api/tasks/${id}/restart`)); } finally { if (S.task) renderTaskMeta(); }
+};
 
 // Minimal Markdown
 function md(text) {
@@ -471,23 +481,71 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   if (confirmDone) answerConfirm(false);
+  else if (P.done) closePicker(null);
   else if ($('#modal').classList.contains('is-active')) requestCloseModal();
   else if (S.task) { document.activeElement?.blur(); closeTask(); } // blur first so pending edits are saved
 });
 
-// ---- Add project: folder browser ----
+// ---- Folder picker: resolves to the chosen path, or null when cancelled ----
+const P = { done: null, current: null, seq: 0 };
+async function browseFolder(dir) {
+  const seq = ++P.seq;
+  const hidden = $('#picker-hidden').checked ? '&hidden=1' : '';
+  const r = await api('GET', `/api/fs/list?path=${encodeURIComponent(dir)}${hidden}`);
+  if (seq !== P.seq) return; // a newer request or a closed picker wins
+  P.current = r;
+  $('#picker-path').textContent = r.path;
+  $('#picker-up').disabled = !r.parent;
+  $('#picker-ok').disabled = false;
+  $('#picker-drive-box').classList.toggle('hidden', !r.drives.length);
+  $('#picker-drive').replaceChildren(...r.drives.map((d) => el('option', { value: d, selected: r.path.toUpperCase().startsWith(d) }, d)));
+  $('#picker-filter').value = '';
+  renderFolders();
+  $('#picker-list').scrollTop = 0;
+}
+function renderFolders() {
+  const q = $('#picker-filter').value.trim().toLowerCase();
+  const dirs = P.current.dirs.filter((d) => d.name.toLowerCase().includes(q));
+  $('#picker-list').replaceChildren(...(dirs.length
+    ? dirs.map((d) => el('button', { type: 'button', title: d.path, onclick: () => browseFolder(d.path) }, icon('folder'), el('span', {}, d.name)))
+    : [el('p', { class: 'muted' }, q ? 'No matching folders' : 'No subfolders')]));
+}
+function chooseFolder(start) {
+  P.current = null;
+  $('#picker-ok').disabled = true;
+  $('#picker-path').textContent = ''; $('#picker-list').replaceChildren(); $('#picker-filter').value = '';
+  $('#picker').classList.add('is-active');
+  $('#picker-filter').focus();
+  browseFolder(start || S.home).catch(() => browseFolder(S.home)); // a mistyped path falls back to home
+  return new Promise((resolve) => { P.done = resolve; });
+}
+function closePicker(result) {
+  P.seq++;
+  $('#picker').classList.remove('is-active');
+  P.done?.(result); P.done = null;
+}
+$('#picker').addEventListener('click', (e) => {
+  const action = e.target.closest('[data-picker]')?.dataset.picker;
+  if (action) closePicker(action === 'ok' ? P.current.path : null);
+});
+$('#picker-home').onclick = () => browseFolder(S.home);
+$('#picker-up').onclick = () => browseFolder(P.current.parent);
+$('#picker-drive').onchange = (e) => browseFolder(e.target.value);
+$('#picker-hidden').onchange = () => browseFolder(P.current?.path || S.home);
+$('#picker-filter').oninput = () => { if (P.current) renderFolders(); };
+
+// ---- Add project ----
 $('#btn-add-project').onclick = () => {
   const name = el('input', { placeholder: 'Defaults to folder name' });
-  const pathInput = el('input', { id: 'project-dir', class: 'input', placeholder: '/path/to/folder' });
+  const pathInput = el('input', { id: 'project-dir', class: 'input', placeholder: 'Full path of the folder' });
+  pathInput.value = S.home;
   const agent = el('select', {}, agentOptions(S.agents[0]?.id));
   const brain = el('select', {}, brainOptions(S.brains[0]?.id));
-  const list = el('div', { class: 'fs-list' });
-  async function browse(p) {
-    const r = await api('GET', '/api/fs/list' + (p ? `?path=${encodeURIComponent(p)}` : ''));
-    pathInput.value = r.path; list.replaceChildren();
-    if (r.parent) list.append(el('div', { onclick: () => browse(r.parent) }, icon('up'), 'Parent folder'));
-    r.dirs.forEach((d) => list.append(el('div', { onclick: () => browse(d.path) }, icon('folder'), d.name)));
-  }
+  const choose = el('button', { class: 'button', type: 'button', onclick: async () => {
+    const dir = await chooseFolder(pathInput.value.trim());
+    if (dir) pathInput.value = dir;
+    choose.focus();
+  } }, 'Choose');
   const submit = el('button', { class: 'button is-link', onclick: () => withLoading(submit, async () => {
     const p = await api('POST', '/api/projects', { name: name.value, path: pathInput.value, default_agent_id: idOf(agent), default_brain_id: idOf(brain) });
     S.projects.push(p); closeModal(); selectProject(p.id);
@@ -496,15 +554,10 @@ $('#btn-add-project').onclick = () => {
     el('div', { class: 'field' },
       el('label', { class: 'label', for: 'project-dir' }, 'Project folder'),
       el('div', { class: 'path-row' }, pathInput,
-        el('button', { class: 'button', onclick: () => browse(pathInput.value) }, 'Open'),
-        S.platform === 'darwin' ? el('button', { class: 'button', onclick: async () => {
-          const r = await api('POST', '/api/fs/pick'); if (r.path) browse(r.path);
-        } }, 'Choose in Finder…') : null),
-      list),
+        choose)),
     field('Project name', name),
     el('div', { class: 'form-grid' }, field('Default agent', agent), field('Default brain', brain)))],
   [el('button', { class: 'button', 'data-close': 'modal' }, 'Cancel'), submit]);
-  browse();
 };
 
 // ---- Settings editor: item list on the left, form on the right ----

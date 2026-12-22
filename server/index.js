@@ -231,7 +231,16 @@ app.get(
   }),
 );
 
-// ---------- Folder browser ----------
+// ---------- Folder picker (Windows, macOS, Linux) ----------
+const isDirectory = (p) => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false; // broken link or no access
+  }
+};
+// Windows has no single root folder, so the picker needs the list of drives
+const listDrives = () => (process.platform === 'win32' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `${c}:\\`).filter(isDirectory) : []);
 app.get(
   '/api/fs/list',
   wrap((req, res) => {
@@ -240,24 +249,16 @@ app.get(
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch (e) {
-      throw httpError(400, e.message);
+      const reason = { ENOENT: 'Folder does not exist', ENOTDIR: 'This path is not a folder', EACCES: 'No permission to open this folder', EPERM: 'No permission to open this folder' }[e.code];
+      throw httpError(400, reason ? `${reason}: ${dir}` : e.message);
     }
     const dirs = entries
-      .filter((e) => e.isDirectory() && (req.query.hidden === '1' || !e.name.startsWith('.')))
-      .map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
-      .sort((a, b) => a.name.localeCompare(b.name));
-    res.json({ path: dir, parent: path.dirname(dir) !== dir ? path.dirname(dir) : null, home: os.homedir(), dirs });
-  }),
-);
-// Native macOS folder picker (only when the server runs on macOS)
-app.post(
-  '/api/fs/pick',
-  wrap((req, res) => {
-    if (process.platform !== 'darwin') throw httpError(400, 'Only supported on macOS');
-    execFile('osascript', ['-e', 'POSIX path of (choose folder with prompt "Choose the project folder")'], (err, stdout) => {
-      if (err) return res.json({ path: null });
-      res.json({ path: stdout.trim().replace(/\/$/, '') });
-    });
+      .filter((e) => req.query.hidden === '1' || !e.name.startsWith('.'))
+      .map((e) => ({ name: e.name, path: path.join(dir, e.name), entry: e }))
+      .filter(({ entry, path: p }) => entry.isDirectory() || (entry.isSymbolicLink() && isDirectory(p)))
+      .map(({ name, path: p }) => ({ name, path: p }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    res.json({ path: dir, parent: path.dirname(dir) !== dir ? path.dirname(dir) : null, drives: listDrives(), dirs });
   }),
 );
 
@@ -328,7 +329,7 @@ app.put(
       const count = db.prepare("SELECT COUNT(*) c FROM messages WHERE task_id=? AND role='user'").get(cur.id).c;
       if (count === 0) {
         try {
-          startRun(cur.id, 'Please start working on this task.', []);
+          startRun(cur.id, DEFAULT_REQUEST, []);
         } catch (e) {
           addMessage(cur.id, 'error', e.message);
         }
@@ -361,28 +362,36 @@ function addMessage(taskId, role, content, attachments = []) {
   return m;
 }
 
+const DEFAULT_REQUEST = 'Please start working on this task.';
+const section = (tag, ...lines) => `<${tag}>\n${lines.filter(Boolean).join('\n')}\n</${tag}>`;
+const attachmentList = (attachments) => attachments.map((a) => `- ${a.path}`).join('\n');
+/** Shorten long text but keep both ends: the conclusion is usually at the end */
+const clip = (text, head = 800, tail = 1200) => (text.length <= head + tail ? text : `${text.slice(0, head)}\n[...]\n${text.slice(-tail)}`);
+
+/**
+ * Role, task and history are sent once per session; project rules go with every message.
+ * The user's request comes last, except CLI slash commands, which only work at the very start.
+ */
 function buildPrompt(project, agent, task, userText, attachments, freshSession) {
-  const parts = [];
+  const context = [];
+  if (freshSession && agent) {
+    context.push(section('agent_role', `Your role: ${agent.name}`, agent.prompt, agent.skills && `Skills and guidelines:\n${agent.skills}`));
+  }
+  if (project.prompt) {
+    context.push(section('project_rules', 'Follow these rules. If they conflict with the agent role, these rules win. If they conflict with what the user explicitly asks for, the user wins.', project.prompt));
+  }
   if (freshSession) {
-    if (agent) parts.push([`Your role: ${agent.name}`, agent.prompt, agent.skills && `Skills and guidelines:\n${agent.skills}`].filter(Boolean).join('\n'));
-    parts.push(`You are working on a task from a Kanban board.\nTitle: ${task.title}` + (task.description ? `\nDescription:\n${task.description}` : ''));
-    const history = db.prepare("SELECT role, content FROM messages WHERE task_id=? AND role IN ('user','assistant') ORDER BY id").all(task.id);
+    context.push(section('task', 'You are working on a task from a Kanban board.', `Title: ${task.title}`, task.description && `Description:\n${task.description}`));
+    const history = db.prepare("SELECT * FROM messages WHERE task_id=? AND role IN ('user','assistant') ORDER BY id").all(task.id).map(parseMessage);
     history.pop(); // drop the current message (just saved)
     if (history.length) {
-      parts.push(
-        'Previous conversation history (with another agent):\n' +
-          history
-            .slice(-30)
-            .map((m) => `[${m.role}] ${m.content.slice(0, 2000)}`)
-            .join('\n\n'),
-      );
+      const lines = history.slice(-30).map((m) => `[${m.role}] ${clip(m.content)}` + (m.attachments.length ? `\nAttached files:\n${attachmentList(m.attachments)}` : ''));
+      context.push(section('conversation_history', 'Earlier conversation on this task, from a previous session:', lines.join('\n\n')));
     }
-    parts.push('Request:');
   }
-  parts.push(userText);
-  if (attachments.length) parts.push('Attached files (read them directly from these paths):\n' + attachments.map((a) => `- ${a.path}`).join('\n'));
-  // Sent with every message, after the user's text so CLI slash commands still come first
-  if (project.prompt) parts.push(`Project instructions:\n${project.prompt}`);
+  const files = attachments.length ? [section('attached_files', 'Read them directly from these paths:', attachmentList(attachments))] : [];
+  const isCommand = /^\/[\w:-]+(\s|$)/.test(userText);
+  const parts = isCommand ? [userText, ...files, ...context] : [...context, ...files, section('user_request', userText)];
   return parts.join('\n\n');
 }
 
@@ -447,6 +456,24 @@ app.post(
     res.json({ ok: true });
   }),
 );
+// Start over: drop the conversation and session, then send the first request again in a new session
+app.post(
+  '/api/tasks/:id/restart',
+  wrap((req, res) => {
+    const task = getTask(req.params.id);
+    if (!task) throw httpError(404, 'Task not found');
+    if (running.has(task.id)) throw httpError(409, 'Stop the agent before restarting this task');
+    if (!task.brain_name) throw httpError(400, 'No AI brain selected for this task or project'); // check before deleting anything
+    const first = parseMessage(db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' ORDER BY id LIMIT 1").get(task.id));
+    db.transaction(() => {
+      db.prepare('DELETE FROM messages WHERE task_id=?').run(task.id);
+      db.prepare("UPDATE tasks SET session_id=NULL, session_brain_id=NULL, session_agent_id=NULL, status='in_progress' WHERE id=?").run(task.id);
+    })();
+    broadcast('task_reset', { id: task.id });
+    startRun(task.id, first?.content || DEFAULT_REQUEST, first?.attachments || []);
+    res.json({ ok: true });
+  }),
+);
 app.post(
   '/api/tasks/:id/stop',
   wrap((req, res) => {
@@ -494,7 +521,7 @@ app.post(
   }),
 );
 
-app.get('/api/meta', (req, res) => res.json({ statuses: STATUSES, platform: process.platform, defaultProjectPrompt: DEFAULT_PROJECT_PROMPT }));
+app.get('/api/meta', (req, res) => res.json({ statuses: STATUSES, home: os.homedir(), defaultProjectPrompt: DEFAULT_PROJECT_PROMPT }));
 
 server.listen(PORT, HOST, () => {
   console.log(`AI Kanban is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
