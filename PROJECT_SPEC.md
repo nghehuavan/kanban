@@ -131,11 +131,25 @@ Agent là cấu hình để chạy một CLI. Nhiều bước và nhiều projec
 | `model` | text | Rỗng = mặc định của CLI |
 | `effort` | rỗng, `low`, `medium`, `high`, `xhigh` | Rỗng = mặc định của CLI |
 | `extra_args` | text | Tham số thêm, hỗ trợ `"..."` và `'...'` |
-| `auto_approve` | 0/1 | Mặc định 0 |
+| `auto_approve` | 0/1 | Mặc định 1 cho agent mới, kể cả hai agent ban đầu. Agent đã có không đổi |
+| `works` | NULL/0/1 | Kết quả kiểm tra gần nhất. NULL = chưa kiểm tra; về NULL khi đổi CLI, lệnh, model, effort hoặc tham số |
+| `is_preferred` | 0/1 | 1 = agent mặc định, do bước kiểm tra agent chọn. Không nhận từ form |
 
 **Tên tự sinh:** `<tiền tố>_<model hoặc "default">[_<effort>]`, tiền tố là `claude` hoặc `agy`. Trùng tên thì thêm `_2`, `_3`… Tên chỉ sinh lại khi `type`, `model` hoặc `effort` đổi. Ví dụ: `claude_opus_high`.
 
-**Dữ liệu ban đầu:** `claude_default` (lệnh `claude`) và `agy_default` (lệnh `agy`), không đặt model và effort.
+**Dữ liệu ban đầu:** `claude_default` (lệnh `claude`) và `agy_default` (lệnh `agy`), không đặt model và effort, bật auto-approve.
+
+**Kiểm tra agent:** khi mở trang mà chưa có agent mặc định, hoặc agent mặc định lỗi ở lần kiểm tra gần nhất, giao diện mở hội thoại kiểm tra và gọi `POST /api/agents/check` riêng cho từng loại CLI, có kết quả nào hiện ngay kết quả đó.
+
+- Mỗi loại CLI kiểm tra một agent (`claude_default`, `agy_default`, hoặc agent cũ nhất cùng loại), chạy song song, tối đa 60 giây, luôn tắt auto-approve. Claude chạy thêm `--strict-mcp-config --tools "" --no-session-persistence` để khởi động nhanh.
+- Gửi `hi`. Đạt khi CLI có trả lời và kết thúc không lỗi. Nhờ vậy biết chắc đã cài, đã đăng nhập và phản hồi trọn vẹn.
+- Agent đạt thành mặc định, Claude trước Antigravity, bất kể agent nào trả lời trước. Không agent nào đạt thì giữ lựa chọn cũ.
+- Project mới điền sẵn agent mặc định cho cả bốn bước. Project đã có không đổi.
+- Agent lỗi thì hướng dẫn cài đặt hoặc chạy lệnh trong terminal rồi thử lại; hết quota thì báo hết quota. Có thể đóng hội thoại; lần mở sau kiểm tra lại. Nút **Check agents** trong AI Agents mở lại hội thoại.
+- Trong AI Agents, đổi CLI, model hoặc effort thì tự kiểm tra ngay cấu hình trong form, chưa cần lưu. Danh sách hiện icon hoạt động hay lỗi. Lưu cấu hình đã kiểm tra thì giữ kết quả.
+- Lệnh và tham số chưa từng lưu thì không chạy từ request (`{ "skipped": true }`); chúng được kiểm tra ngay sau khi lưu.
+- Agent lỗi có nút **Try again**, agent chưa kiểm tra có **Test now**. Agent đã lưu và đạt chỉ thành mặc định khi chưa có mặc định.
+- Kết quả tính theo cấu hình: các agent cùng cấu hình dùng chung kết quả, và một cấu hình không bị kiểm tra hai lần cùng lúc.
 
 **Đổi `type`:** xóa `session_id` của các bước từng chạy bằng agent đó, vì phiên của CLI này không mở lại được bằng CLI kia.
 
@@ -380,7 +394,8 @@ Tham số chung: `--output-format stream-json --add-dir <thư mục upload>`, c�
 Chi tiết phải giữ:
 
 - Dùng `spawn` với mảng tham số, không qua shell.
-- `detached: true` để CLI có process group riêng. Dừng bằng cách gửi SIGTERM cho cả group, sau 5 giây còn sống thì gửi SIGKILL.
+- Windows: `detached: false` và `windowsHide: true`, để CLI và các lệnh nó gọi không bật cửa sổ. Dừng bằng `taskkill /T /F`.
+- macOS, Linux: `detached: true` để CLI có process group riêng. Dừng bằng cách gửi SIGTERM cho cả group, sau 5 giây còn sống thì gửi SIGKILL.
 - Xóa biến môi trường `CLAUDECODE` để Claude CLI không từ chối chạy lồng nhau.
 - Bắt lỗi trên stdin, vì CLI có thể thoát trước khi đọc hết.
 - Dùng `setEncoding('utf8')` để không cắt đôi ký tự nhiều byte, và tự ghép dòng bị chia giữa hai chunk.
@@ -408,7 +423,7 @@ Mỗi dòng stdout là một JSON. Dòng không đọc được giữ lại đ�
 | Có `conversation_id` (kể cả lồng trong `step_update` hoặc `result`) | Lưu id phiên |
 | `event: "step_update"`, `step_type: "agent_response"` | Nối `text_delta` theo `step_index`. `state: "DONE"` thì chốt tin nhắn |
 | `event: "step_update"`, loại khác `user_input` | Ghi một lần cho mỗi bước. `ask_question`, `ask_permission`, `ask_custom_permission` tính là đã hỏi |
-| `event: "result"` | `SUCCESS` là thành công. Trạng thái chứa `WAIT`, `INPUT`, `PERMISSION`, `QUESTION`, `REVIEW` là đang chờ. Còn lại là lỗi |
+| `event: "result"` | `SUCCESS` là thành công. Trạng thái chứa `WAIT`, `INPUT`, `PERMISSION`, `QUESTION`, `REVIEW` là đang chờ. Còn lại là lỗi, lấy nội dung từ `result.error` nếu có |
 | `event: "error"` hoặc có `error` | Lỗi |
 
 Gợi ý của tool lấy từ trường đầu tiên có giá trị trong `command`, `file_path`, `path`, `pattern`, `url`, `description`, `title`, tối đa 200 ký tự.
@@ -430,6 +445,9 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | Method và đường dẫn | Việc |
 | --- | --- |
 | `GET/POST /api/agents`, `PUT/DELETE /api/agents/:id` | Agent |
+| `POST /api/agents/check` | Kiểm tra CLI theo `{ type }` và chọn lại agent mặc định. Trả về `{ id, type, command, ok, missing, error, ms }` |
+| `POST /api/agents/:id/check` | Kiểm tra một agent đã lưu |
+| `POST /api/agents/test` | Kiểm tra cấu hình chưa lưu trong form |
 | `GET/POST /api/skills`, `PUT/DELETE /api/skills/:id` | Skill. `PUT` với `{ "reset": true }` để khôi phục |
 | `GET/POST /api/skill-groups`, `DELETE /api/skill-groups/:id` | Nhóm skill |
 | `GET/POST /api/projects`, `PUT/DELETE /api/projects/:id` | Project |
@@ -617,7 +635,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, danh sách 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ chưa có `rules` và bảng `project_steps` cũ chưa có `prompt`, `rules` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ chưa có `rules` và bảng `project_steps` cũ chưa có `prompt`, `rules`, bảng `agents` cũ chưa có `is_preferred`, `works` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS agents (
@@ -628,7 +646,9 @@ CREATE TABLE IF NOT EXISTS agents (
   model TEXT NOT NULL DEFAULT '',
   effort TEXT NOT NULL DEFAULT '',
   extra_args TEXT NOT NULL DEFAULT '',
-  auto_approve INTEGER NOT NULL DEFAULT 0
+  auto_approve INTEGER NOT NULL DEFAULT 1,
+  is_preferred INTEGER NOT NULL DEFAULT 0,
+  works INTEGER
 );
 CREATE TABLE IF NOT EXISTS skill_groups (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

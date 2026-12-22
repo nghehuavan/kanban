@@ -2,6 +2,7 @@
 import { S, reloadAll, currentProject } from './js/store.js';
 import { $, api, paintIcons, isModalOpen, isConfirmOpen, answerConfirm, requestCloseModal } from './js/ui.js';
 import { openSkills, openAgents } from './js/settings.js';
+import { openAgentCheck } from './js/agent-check.js';
 import { renderBoard } from './js/board.js';
 import { openProject, selectProject, loadTasks, isPickerOpen, closePicker } from './js/projects.js';
 import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task.js';
@@ -52,3 +53,4 @@ S.dev = meta.dev;
 connect();
 const saved = Number(localStorage.getItem('projectId'));
 await selectProject((S.projects.find((p) => p.id === saved) || S.projects[0])?.id ?? null);
+if (!S.agents.some((a) => a.is_preferred && a.works !== 0)) openAgentCheck(); // no default agent, or it failed its last test

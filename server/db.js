@@ -24,7 +24,9 @@ const SCHEMA = `
     model TEXT NOT NULL DEFAULT '',
     effort TEXT NOT NULL DEFAULT '',
     extra_args TEXT NOT NULL DEFAULT '',
-    auto_approve INTEGER NOT NULL DEFAULT 0
+    auto_approve INTEGER NOT NULL DEFAULT 1,
+    is_preferred INTEGER NOT NULL DEFAULT 0,  -- 1: the default agent, chosen by the agent check
+    works INTEGER  -- result of the last check, NULL: not checked with these settings
   );
   CREATE TABLE IF NOT EXISTS skill_groups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,9 +103,10 @@ const SCHEMA = `
 
 /** CREATE TABLE IF NOT EXISTS does not change a table that is already there */
 function addMissingColumns() {
-  for (const [table, name] of [['projects', 'rules'], ['project_steps', 'prompt'], ['project_steps', 'rules']]) {
+  const text = "TEXT NOT NULL DEFAULT ''";
+  for (const [table, name, type] of [['projects', 'rules', text], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
     const exists = db.pragma(`table_info(${table})`).some((c) => c.name === name);
-    if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+    if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
 }
 
@@ -144,7 +147,7 @@ db.transaction(() => {
   addMissingColumns();
   registerDefaultSkills();
   // Model and effort are left to each CLI's own settings
-  if (isNew) db.exec("INSERT INTO agents (name, type, command) VALUES ('claude_default', 'claude', 'claude'), ('agy_default', 'antigravity', 'agy')");
+  if (isNew) db.exec("INSERT INTO agents (name, type, command, auto_approve) VALUES ('claude_default', 'claude', 'claude', 1), ('agy_default', 'antigravity', 'agy', 1)");
 })();
 
 /** A run cannot survive a restart. Call only once this process owns the port, so a second start changes nothing. */

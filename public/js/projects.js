@@ -34,7 +34,7 @@ export async function loadTasks() {
 
 /** The same form adds a project (no argument) or changes one */
 export function openProject(project) {
-  const p = project || { name: '', path: '', prompt: '', rules: '', steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: S.agents[0]?.id, skill_ids: defaultSkillIds(s) }])) };
+  const p = project || { name: '', path: '', prompt: '', rules: '', steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: (S.agents.find((a) => a.is_preferred) || S.agents[0])?.id, skill_ids: defaultSkillIds(s) }])) };
   const folder = el('input', { id: 'project-dir', class: 'input', value: p.path, placeholder: 'Full path of the folder' });
   const choose = el('button', { class: 'button', type: 'button', onclick: async () => {
     const dir = await chooseFolder(folder.value.trim());

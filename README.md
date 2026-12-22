@@ -15,6 +15,8 @@ npm test
 
 Requires Node.js >= 22 and the CLIs you want to use (`claude`, `agy`) in your PATH, or their full paths set in **AI Agents**.
 
+The first time you open the board, it says `hi` to each CLI (this uses a few tokens) to see which ones are installed, signed in and answering. The first one that works becomes the default agent of new projects, Claude before Antigravity. The check comes back when you open the board while there is no default agent or it failed its last test; run it again with **Check agents** in **AI Agents**. There, an agent is tested whenever you choose another CLI, model or effort, and an icon in the list shows whether it works. A new command or new arguments are tested after you save.
+
 ## How a task works
 
 1. **Add task** in the Plan column. Nothing runs yet.
@@ -66,10 +68,10 @@ Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do 
 
 ## Permissions
 
-Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on an agent is off by default:
+Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on an agent is on by default for new agents:
 
 - **Off**: the CLI's own settings decide. Coding and Test may be refused when they edit files or run commands; the run log says what was refused.
-- **On**: every step using that agent works without any permission check. To limit it, create two agents and use the approved one only for the steps that need it.
+- **On**: every step using that agent works without any permission check. To limit it, turn it off, or create two agents and use the approved one only for the steps that need it.
 
 "Do not change files" for Plan and Review is an instruction, not a lock.
 
@@ -96,6 +98,7 @@ server/settings.js   AI agents, skills and projects
 server/tasks.js      Tasks: runs steps, stores their documents; emits "finished" after each run
 server/workflow.js   Pure rules: allowed actions, step rules, prompts, how a run ended
 server/runner.js     Starts the CLIs and parses their output
+server/agent-check.js  Finds the working CLIs and chooses the default agent
 server/files.js      Folder picker, @ suggestions, uploads
 server/skills/       Built-in skills
 public/              Plain HTML, CSS and JS modules (no build step)
@@ -105,6 +108,7 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/task.js         Task panel: documents, plan editor, run log, message box
   js/projects.js     Project list and form, skill and folder pickers
   js/settings.js     Skills and AI Agents editors
+  js/agent-check.js  Dialog that checks the agent CLIs
 test/app.test.js     Drives the real server with a fake CLI (no tokens used)
 test/project-rules.test.js  Project rules: storage and place in the prompt
 ```

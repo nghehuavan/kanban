@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { db, defaultSkills, httpError } from './db.js';
+import { check, lastResult } from './agent-check.js';
 import { isDirectory } from './files.js';
 import { STEPS, STEP_NAMES } from './workflow.js';
 
@@ -38,15 +39,25 @@ function agentName({ id, type, model, effort }) {
 export const listAgents = () => db.prepare('SELECT * FROM agents ORDER BY id').all();
 export function saveAgent(id, body) {
   const cur = id ? need('agents', id, 'AI agent') : null;
-  const a = { id: 0, type: '', command: '', model: '', effort: '', extra_args: '', auto_approve: 0, ...cur, ...pickText(body, AGENT_TEXT) };
+  const a = { id: 0, type: '', command: '', model: '', effort: '', extra_args: '', auto_approve: 1, works: null, ...cur, ...pickText(body, AGENT_TEXT) };
   if (body.auto_approve !== undefined) a.auto_approve = body.auto_approve ? 1 : 0;
   if (!Object.hasOwn(NAME_PREFIX, a.type)) throw httpError(400, 'Invalid CLI type');
   if (!EFFORTS.includes(a.effort)) throw httpError(400, 'Invalid effort level');
   if (!a.command) throw httpError(400, 'Command is required');
   if (!cur || ['type', 'model', 'effort'].some((k) => a[k] !== cur[k])) a.name = agentName(a);
+  if (!cur || AGENT_TEXT.some((k) => a[k] !== cur[k])) a.works = lastResult(a);
   // A session belongs to one CLI, so it cannot be resumed after switching CLI type
   if (cur && a.type !== cur.type) db.prepare('UPDATE task_steps SET session_id=NULL WHERE session_agent_id=?').run(cur.id);
-  return find('agents', store('agents', ['name', ...AGENT_TEXT, 'auto_approve'], a));
+  return find('agents', store('agents', ['name', ...AGENT_TEXT, 'auto_approve', 'works'], a));
+}
+/** Test settings that are not saved yet. Only runs a command and arguments that are already saved, or the standard command. */
+export async function testSettings(body, options) {
+  const a = { type: '', command: '', model: '', effort: '', extra_args: '', ...pickText(body, AGENT_TEXT) };
+  if (!Object.hasOwn(NAME_PREFIX, a.type)) throw httpError(400, 'Invalid CLI type');
+  if (!EFFORTS.includes(a.effort)) throw httpError(400, 'Invalid effort level');
+  const saved = (column) => db.prepare(`SELECT 1 FROM agents WHERE type=? AND ${column}=?`).get(a.type, a[column]);
+  const known = (a.command === NAME_PREFIX[a.type] || saved('command')) && (!a.extra_args || saved('extra_args'));
+  return known ? check(a, options) : { skipped: true };
 }
 export function deleteAgent(id) {
   const users = db.prepare('SELECT DISTINCT p.name FROM project_steps ps JOIN projects p ON p.id = ps.project_id WHERE ps.agent_id=? ORDER BY p.name').pluck().all(id);
@@ -61,7 +72,7 @@ function loadAgyModels() {
   const command = db.prepare("SELECT command FROM agents WHERE type='antigravity' ORDER BY id LIMIT 1").pluck().get() || 'agy';
   if (agyModels.command === command && Date.now() - agyModels.at < 10 * 60 * 1000) return agyModels.list;
   return new Promise((resolve, reject) => {
-    execFile(command, ['models'], { timeout: 15000 }, (err, stdout) => {
+    execFile(command, ['models'], { timeout: 15000, windowsHide: true }, (err, stdout) => {
       if (err) return reject(httpError(502, 'Could not load the Antigravity model list'));
       const list = stdout.split('\n').map((l) => l.split('\t')).filter((c) => c.length > 1 && c[0].trim())
         .map(([id, label]) => ({ id: id.trim(), label: label.trim() }));

@@ -1,10 +1,14 @@
 // Editors for skills and AI agents: item list on the left, form on the right
 import { S, STEP_NAMES, reload, reloadAll, stepsWith } from './store.js';
-import { $, el, icon, api, field, autoGrow, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter, fold } from './ui.js';
+import { $, el, icon, api, field, autoGrow, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter, fold, isModalOpen, requestCloseModal } from './ui.js';
+import { fixSteps, openAgentCheck } from './agent-check.js';
 
 /**
  * cfg: { title, noun, key (list in S), url, blank(), form(item) -> { form, focus, label(), sub(), body(), validate(), shown? },
- *        sections?() -> [{ name, has(item), icon?, remove? }], deleteNote?(item) }
+ *        sections?() -> [{ name, has(item), icon?, remove? }], deleteNote?(item), tool? (extra button above the list),
+ *        test?(item, body) (request that tests the settings in the form) }
+ * With test, the form also has testKey() (changes with the settings that matter) and showTest(live, retry) -> { icon, cls, label } or null.
+ * A test runs after such a setting changes, and after saving settings that have no result yet.
  * Sections with an icon are shown as collapsible groups.
  * Items with is_default cannot be deleted; their button restores the original content instead.
  */
@@ -24,13 +28,17 @@ function openEditor(cfg) {
   } }, icon('plus'), el('span', {}, `Add ${noun}`));
 
   function createEntry(item) {
-    const entry = { item, dirty: false, view: null };
+    const entry = { item, dirty: false, view: null, live: null, seq: 0 };
     const name = el('span', { class: 'role-name' }), sub = el('span', { class: 'role-sub' });
-    entry.node = el('button', { class: 'role-item', onclick: () => select(entry) }, name, sub);
+    const status = el('span', { class: 'role-status' });
+    entry.node = el('button', { class: 'role-item', onclick: () => select(entry) }, name, sub, cfg.test ? status : null);
     entry.refresh = () => {
       name.textContent = entry.view.label() || `New ${noun}`;
       sub.textContent = [entry.view.sub(), entry.dirty && 'Unsaved'].filter(Boolean).join(' · ');
       entry.node.classList.toggle('is-dirty', entry.dirty);
+      const state = entry.view.showTest?.(entry.live, () => testEntry(entry));
+      status.replaceChildren(...(state ? [icon(state.icon, state.cls)] : []));
+      status.title = state?.label || '';
     };
     entry.save = el('button', { class: 'button is-link', onclick: () => saveEntry(entry) }, 'Save');
     entry.del = el('button', { class: 'button is-danger is-outlined foot-left', onclick: () => removeEntry(entry) });
@@ -38,9 +46,10 @@ function openEditor(cfg) {
     return entry;
   }
   function setItem(entry, item) {
-    entry.item = item; entry.dirty = false;
+    entry.item = item; entry.dirty = false; entry.live = null; entry.seq++;
     entry.view = cfg.form(item);
     entry.view.form.addEventListener('input', () => { entry.dirty = true; entry.refresh(); });
+    if (cfg.test) watchSettings(entry);
     entry.view.form.addEventListener('submit', (e) => { e.preventDefault(); if (!entry.save.disabled) saveEntry(entry); });
     entry.del.textContent = item.is_default ? 'Reset to default' : item.id ? `Delete ${noun}` : 'Discard';
     entry.del.classList.toggle('is-danger', !item.is_default);
@@ -76,6 +85,37 @@ function openEditor(cfg) {
     $('#modal-foot').replaceChildren(...(entry ? [entry.del, close, entry.save] : [close]));
     entry?.view.shown?.();
   }
+  /** live: { testing } during a test, then its result. null: only the saved result counts. */
+  async function testEntry(entry) {
+    const seq = ++entry.seq;
+    entry.live = { testing: true };
+    entry.refresh();
+    let result = null;
+    try {
+      result = await cfg.test(entry.item, entry.view.body());
+      await reload(cfg.key);
+      // Every row, because the first agent that works also becomes the default. Edits in the forms are kept.
+      for (const x of entries) Object.assign(x.item, S[cfg.key].find((s) => s.id === x.item.id));
+    } catch { /* api() already showed the reason */ }
+    if (seq === entry.seq) entry.live = result; // else the settings changed during the test
+    entries.forEach((x) => x.refresh());
+  }
+  /** The settings changed: drop the old result, and test once the user stops choosing */
+  function watchSettings(entry) {
+    const { view } = entry;
+    let key = view.testKey(), tested = key;
+    view.form.addEventListener('input', () => {
+      if (view.testKey() === key) return;
+      key = view.testKey(); entry.live = null; entry.seq++;
+      entry.refresh();
+    });
+    view.form.addEventListener('change', () => {
+      if (key === tested) return;
+      tested = key;
+      clearTimeout(entry.timer);
+      entry.timer = setTimeout(() => { if (view === entry.view && view.needsTest()) testEntry(entry); }, 500);
+    });
+  }
   async function saveEntry(entry) {
     if (!entry.view.validate()) return;
     await withLoading(entry.save, async () => {
@@ -92,6 +132,7 @@ function openEditor(cfg) {
     renderList();
     if (active === entry) select(entry);
     toast(message, 'is-success');
+    if (cfg.test && entry.view.needsTest()) testEntry(entry);
   }
   async function removeEntry(entry) {
     const { item } = entry;
@@ -113,7 +154,7 @@ function openEditor(cfg) {
 
   search.oninput = renderList;
   let entries = S[cfg.key].map(createEntry);
-  openModal(cfg.title, [el('div', { class: 'role-list' }, el('div', { class: 'role-tools' }, search, add), items), pane], [],
+  openModal(cfg.title, [el('div', { class: 'role-list' }, el('div', { class: 'role-tools' }, search, add, cfg.tool), items), pane], [],
     { cls: 'is-roles', guard: () => entries.some((x) => x.dirty) });
   renderList();
   select(entries[0]);
@@ -186,8 +227,15 @@ function skillForm(k) {
 // ---- AI agents: Claude or Antigravity with a model, effort and permissions ----
 export const openAgents = () => openEditor({
   title: 'AI Agents', noun: 'Agent', key: 'agents', url: '/api/agents',
-  blank: () => ({ name: '', type: 'claude', command: 'claude', model: 'opus', effort: '', extra_args: '', auto_approve: 0 }),
+  blank: () => ({ name: '', type: 'claude', command: 'claude', model: 'opus', effort: '', extra_args: '', auto_approve: 1 }),
   form: agentForm,
+  // Saved settings are tested by id, which also allows a command that was just typed and saved
+  test: (a, body) => (a.id && Object.keys(body).every((k) => k === 'auto_approve' || body[k].trim() === a[k])
+    ? api('POST', `/api/agents/${a.id}/check`) : api('POST', '/api/agents/test', body)),
+  tool: el('button', { class: 'button is-quiet', onclick: async () => {
+    await requestCloseModal();
+    if (!isModalOpen()) openAgentCheck(); // still open: the user keeps editing
+  } }, icon('check'), el('span', {}, 'Check agents')),
   deleteNote: () => 'Tasks that chose it will use the agent of their project.',
 });
 // The default command is also the first part of the automatic name
@@ -220,6 +268,7 @@ function agentForm(a) {
   const command = el('input', { value: a.command, placeholder: 'Command name or absolute path' });
   const extra = el('input', { value: a.extra_args || '', placeholder: 'Optional CLI flags' });
   const auto = el('input', { type: 'checkbox', class: 'switch', checked: !!a.auto_approve });
+  const testResult = el('div', { class: 'agent-test', 'aria-live': 'polite' });
   const autoName = el('div', { class: 'auto-name' });
   const commandField = requiredField('Command', command, 'Command is required');
   const effortField = field('Effort', effort);
@@ -277,6 +326,9 @@ function agentForm(a) {
   custom.addEventListener('input', () => { fillEfforts(effort.value); showName(); });
   effort.addEventListener('input', showName);
   fillModels([], a.model || '', a.effort); showName();
+  const testKey = () => JSON.stringify([type.value, command.value.trim(), modelValue(), effortValue(), extra.value.trim()]);
+  const savedKey = testKey();
+  const isSaved = () => !!a.id && testKey() === savedKey;
   let loaded = false;
 
   return {
@@ -286,16 +338,39 @@ function agentForm(a) {
       el('div', { class: 'form-grid' }, commandField.node, field('Extra arguments', extra)),
       el('label', { class: 'switch-row' },
         el('span', {}, el('span', { class: 'switch-title' }, 'Auto-approve permissions'),
-          el('span', { class: 'help' }, 'Every step using this agent edits files and runs commands without any permission check. Enable only for projects you trust.')),
+          el('span', { class: 'help' }, 'Every step using this agent edits files and runs commands without any permission check. Turn it off for projects you do not trust.')),
         auto),
+      testResult,
       submitOnEnter()),
     focus: type,
     label,
-    sub: () => [CLI_NAMES[type.value], auto.checked && 'Auto-approve'].filter(Boolean).join(' · '),
+    sub: () => [CLI_NAMES[type.value], a.is_preferred && 'Default', auto.checked && 'Auto-approve'].filter(Boolean).join(' · '),
     body: () => ({ type: type.value, model: modelValue(), effort: effortValue(), command: command.value, extra_args: extra.value, auto_approve: auto.checked }),
     validate: () => {
       if (model.value === CUSTOM_MODEL && !custom.value.trim()) { custom.classList.add('is-danger'); custom.focus(); return false; }
       return commandField.validate();
+    },
+    testKey,
+    needsTest: () => !(model.value === CUSTOM_MODEL && !custom.value.trim()) && !(isSaved() && a.works !== null),
+    showTest: (live, retry) => {
+      const works = live ? live.ok : isSaved() && a.works !== null ? !!a.works : null;
+      const again = (text) => el('button', { class: 'button is-small', type: 'button', onclick: retry }, text);
+      if (live?.testing) {
+        testResult.replaceChildren(el('p', { class: 'help' }, 'Testing…'));
+        return { icon: 'loading', cls: 'is-checking', label: 'Testing' };
+      }
+      if (works) {
+        testResult.replaceChildren(el('p', { class: 'help is-success' }, 'This agent works.'));
+        return { icon: 'check', cls: 'is-ok', label: 'Working' };
+      }
+      if (works === false) {
+        testResult.replaceChildren(el('p', { class: 'help is-danger' }, live ? fixSteps(live) : 'This agent did not work in its last test.'),
+          live ? el('pre', {}, live.error) : '', again('Try again'));
+        return { icon: 'warning', cls: 'is-failed', label: 'Not working' };
+      }
+      testResult.replaceChildren(...(live?.skipped ? [el('p', { class: 'help' }, 'Save to test this command.')]
+        : isSaved() ? [el('p', { class: 'help' }, 'Not tested yet.'), again('Test now')] : []));
+      return null;
     },
     shown: () => { if (!loaded) { loaded = true; updateModels(model.value === CUSTOM_MODEL ? '' : modelValue(), effort.value); } },
   };

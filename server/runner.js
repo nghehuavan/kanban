@@ -1,5 +1,5 @@
 // Runs one agent CLI and turns its stream-json output into events
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { UPLOAD_DIR } from './db.js';
 
 /** Split a simple shell-like argument string; supports "..." and '...'. */
@@ -27,8 +27,12 @@ function buildCommand(agent, { prompt, sessionId }) {
   return { cmd: agent.command, args: [...args, ...extra, '-p', prompt.startsWith('-') ? ` ${prompt}` : prompt] };
 }
 
+const IS_WINDOWS = process.platform === 'win32';
+
 /** Kill the CLI and everything it started */
 export function killTree(child, signal = 'SIGTERM') {
+  // Windows has no process groups to signal. Synchronous, because the server may exit right after this.
+  if (IS_WINDOWS && child.pid && !spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).status) return;
   try {
     process.kill(-child.pid, signal);
   } catch {
@@ -90,7 +94,7 @@ const PARSERS = {
         const status = String(r.status || '');
         const waiting = /WAIT|INPUT|PERMISSION|QUESTION|REVIEW/i.test(status);
         if (waiting) ev.ask();
-        ev.result({ text: r.response, error: waiting || status === 'SUCCESS' ? '' : `Status: ${status || 'unknown'}`, denials: [] });
+        ev.result({ text: r.response, error: waiting || status === 'SUCCESS' ? '' : (typeof r.error === 'string' && r.error) || `Status: ${status || 'unknown'}`, denials: [] });
       } else if (o.event === 'error' || o.error) {
         ev.result({ error: JSON.stringify(o.error || o), denials: [] });
       }
@@ -100,21 +104,22 @@ const PARSERS = {
 
 /**
  * Run the CLI. Returns { child, done }; child is null when it could not start.
- * done resolves to { cliError, texts, denials, asked }.
+ * done resolves to { cliError, texts, denials, asked }, plus missing: true when the command was not found.
  * hooks: onSession(id), onText(content), onTool(description), onDelta(key, text)
  */
 export function runCli(agent, { prompt, sessionId, cwd }, hooks) {
   const { cmd, args, stdin } = buildCommand(agent, { prompt, sessionId });
   const failed = (err) => ({
-    texts: [], denials: [], asked: false,
+    texts: [], denials: [], asked: false, missing: err.code === 'ENOENT',
     cliError: { ENOENT: `Command "${cmd}" not found. Check the command in AI Agents.`, E2BIG: 'The prompt is too long for this CLI. Use fewer skills, or a Claude agent.' }[err.code] || err.message,
   });
   const env = { ...process.env };
   delete env.CLAUDECODE; // keeps Claude CLI from refusing to run nested
   let child;
   try {
-    // detached: its own process group, so Stop also ends the processes it started
-    child = spawn(cmd, args, { cwd, env, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    // detached: its own process group, so Stop also ends the processes it started.
+    // Not on Windows: there it leaves the CLI without a console, and every command the CLI runs opens a window.
+    child = spawn(cmd, args, { cwd, env, detached: !IS_WINDOWS, windowsHide: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
   } catch (err) {
     return { child: null, done: Promise.resolve(failed(err)) };
   }

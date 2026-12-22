@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { MulterError } from 'multer';
 import { WebSocketServer } from 'ws';
 import { UPLOAD_DIR, markInterrupted } from './db.js';
+import { checkAgent, checkType } from './agent-check.js';
 import * as files from './files.js';
 import * as settings from './settings.js';
 import * as tasks from './tasks.js';
@@ -49,6 +50,9 @@ const crud = (url, list, save, remove) => {
 };
 
 crud('/api/agents', settings.listAgents, settings.saveAgent, settings.deleteAgent);
+route('post', '/api/agents/check', (id, body) => checkType(body.type));
+route('post', '/api/agents/test', (id, body) => settings.testSettings(body));
+route('post', '/api/agents/:id/check', (id) => checkAgent(id));
 crud('/api/skills', settings.listSkills, settings.saveSkill, settings.deleteSkill);
 route('get', '/api/skill-groups', settings.listGroups);
 route('post', '/api/skill-groups', (id, body) => settings.createGroup(body));
