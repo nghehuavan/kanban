@@ -23,12 +23,14 @@ export function renderBoard() {
 function renderColumn({ step, icon: name, color }, project) {
   const tasks = [...S.tasks.values()].filter((t) => t.step === step).sort((a, b) => a.position - b.position || a.id - b.id);
   const cards = el('div', { class: 'cards' }, tasks.map(renderCard));
+  const agent = byId(S.agents, project.steps[step]?.agent_id)?.name ?? '';
   const column = el('div', { class: 'kanban-col' },
-    el('div', { class: 'col-head' }, icon(name), STEP_NAMES[step], el('span', { class: 'tag is-rounded' }, tasks.length),
-      el('div', { class: 'col-actions' },
-        step === 'plan' ? el('button', { class: 'button is-small is-quiet', onclick: newTask }, icon('plus'), el('span', {}, 'Add task')) : null,
-        step === 'done' ? null : el('button', { class: 'button is-small is-quiet', title: `${STEP_NAMES[step]} settings`, 'aria-label': `${STEP_NAMES[step]} settings`, onclick: () => openStep(project, step) }, icon('settings')))),
-    el('div', { class: 'col-agent muted' }, byId(S.agents, project.steps[step]?.agent_id)?.name ?? ''),
+    el('div', { class: 'col-head' },
+      step === 'done' ? null : el('button', { class: 'button is-small is-quiet col-settings', title: `${STEP_NAMES[step]} settings`, 'aria-label': `${STEP_NAMES[step]} settings`, onclick: () => openStep(project, step) }, icon('settings')),
+      icon(name), el('span', { class: 'col-name' }, STEP_NAMES[step]), el('span', { class: 'tag is-rounded' }, tasks.length),
+      step === 'plan' ? el('button', { class: 'button is-small is-quiet add', onclick: newTask }, icon('plus'), el('span', {}, 'Add task')) : null),
+    // Empty for Done, so that the cards of all columns start at the same height
+    el('div', { class: 'col-agent' }, step === 'done' ? null : [icon('agent'), el('span', { class: 'muted' }, 'Agent'), el('span', { class: 'col-agent-name', title: agent }, agent)]),
     cards);
   column.style.setProperty('--col-color', color);
   column.addEventListener('dragover', (e) => { if (dragged?.step !== step) return; e.preventDefault(); placeMarker(cards, e.clientY); });

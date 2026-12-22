@@ -1,7 +1,7 @@
 // Tasks and their steps: runs AI agents, stores the document of each step and applies the rules of workflow.js
 import { EventEmitter } from 'node:events';
 import { db, httpError } from './db.js';
-import { isDirectory, onlyUploads } from './files.js';
+import { isDirectory, onlyUploads, removeUploads } from './files.js';
 import { getProject, stepSkills } from './settings.js';
 import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName, stripMarker } from './workflow.js';
 import { runCli, killTree } from './runner.js';
@@ -81,6 +81,7 @@ export function deleteTask(id) {
   const run = running.get(id);
   db.prepare('DELETE FROM tasks WHERE id=?').run(id);
   if (run) killRun(run);
+  removeUploads(id);
   events.emit('task_deleted', { id });
 }
 export function deleteProject(id) {

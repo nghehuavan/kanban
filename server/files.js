@@ -80,10 +80,11 @@ export function suggestFiles(root, query) {
 
 // ---------- Uploads: one folder per task ----------
 const originalName = (file) => Buffer.from(file.originalname, 'latin1').toString('utf8');
+const uploadDir = (taskId) => path.join(UPLOAD_DIR, String(Number(taskId)));
 export const receiveUploads = multer({
   storage: multer.diskStorage({
     destination: (req, file, cb) => {
-      const dir = path.join(UPLOAD_DIR, String(Number(req.params.id)));
+      const dir = uploadDir(req.params.id);
       fs.mkdirSync(dir, { recursive: true });
       cb(null, dir);
     },
@@ -97,6 +98,9 @@ export const describeUpload = (file) => ({
   url: `/uploads/${path.relative(UPLOAD_DIR, file.path).split(path.sep).map(encodeURIComponent).join('/')}`,
   isImage: file.mimetype.startsWith('image/'),
 });
+/** Runs in the background. The retries cover an agent that is still closing and holds a file open. */
+export const removeUploads = (taskId) => fs.promises.rm(uploadDir(taskId), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  .catch((e) => console.error(`Could not delete the attachments of task ${taskId}: ${e.message}`));
 /** Only files inside the upload folder may be attached */
 export const onlyUploads = (list) => (Array.isArray(list) ? list : [])
   .filter((a) => typeof a?.path === 'string' && path.resolve(a.path).startsWith(UPLOAD_DIR + path.sep));

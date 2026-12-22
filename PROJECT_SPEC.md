@@ -113,7 +113,8 @@ Ràng buộc khi xóa:
 | Skill tự tạo | Được xóa và tự gỡ khỏi các bước |
 | Skill hoặc nhóm có sẵn | Từ chối |
 | Nhóm tự tạo còn skill | Từ chối |
-| Project | Xóa cả task và dừng agent đang chạy. Thư mục trên đĩa giữ nguyên |
+| Project | Phải gõ đúng tên project để xác nhận. Xóa mọi task cùng kết quả, tin nhắn và file đính kèm, dừng agent đang chạy. Thư mục mã nguồn trên đĩa giữ nguyên |
+| Task | Xóa cả kết quả, tin nhắn và file đính kèm |
 
 Mọi thay đổi trong phần cài đặt có hiệu lực từ lần chạy kế tiếp, vì prompt được dựng ngay lúc chạy.
 
@@ -508,7 +509,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 └──────────┴──────────┴──────────┴──────────┴──────────┴──────────┘
 ```
 
-**Bảng.** Màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Cột Plan đến Test có nút cài đặt mở form của bước. Dưới tên cột là agent mặc định của bước. Thẻ hiện tiêu đề, `#id`, agent riêng của task nếu có, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả chỉ đổi thứ tự trong cùng cột: `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
+**Bảng.** Mỗi cột là một khung bo góc, viền trên mang màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Cột Plan đến Test có nút cài đặt ở đầu dòng tên cột, mở form của bước. Dưới tên cột là một dòng riêng có nhãn `Agent` và tên agent mặc định của bước. Thẻ hiện tiêu đề, `#id`, agent riêng của task nếu có, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả chỉ đổi thứ tự trong cùng cột: `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
 
 **Ngăn chi tiết task** (bên phải, rộng tối đa 620px):
 
@@ -523,7 +524,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Trình sửa Skills, AI Agents** dùng chung một khung: danh sách và ô tìm bên trái, form bên phải. Mỗi mục giữ bản nháp riêng và hiện `Unsaved`. Đóng khi còn thay đổi thì hỏi lại. Skill chia theo nhóm thu gọn được, có icon và số lượng.
 
-**Bảng chọn skill** trong form project: mỗi skill một dòng, bốn cột rộng bằng nhau `Plan`, `Coding`, `Review`, `Test`. Có tìm kiếm, lọc theo nhóm hoặc `Selected`; nhóm thu gọn hiện `đã chọn/tổng`, nhóm có skill đã chọn mở sẵn. Nút **Custom skill** tạo rồi chọn ngay: skill thuộc nhóm trùng tên bước chỉ vào bước đó, skill khác vào cả bốn bước.
+**Bảng chọn skill** trong form project: mỗi skill một dòng, bốn cột rộng bằng nhau `Plan`, `Coding`, `Review`, `Test`. Mỗi dòng và mỗi cột có đường kẻ ngăn cách. Có tìm kiếm, lọc theo nhóm hoặc `Selected`; nhóm thu gọn hiện `đã chọn/tổng`, nhóm có skill đã chọn mở sẵn. Nút **Custom skill** tạo rồi chọn ngay: skill thuộc nhóm trùng tên bước chỉ vào bước đó, skill khác vào cả bốn bước.
 
 **Form project** có hai tab, dùng chung một nút Save. Tab **Skills** chứa bảng chọn skill. Tab **General**: thư mục và nút Choose, tên, **Copy agents and skills from** (khi có project khác), bốn ô chọn agent, prompt. Chép từ project khác chỉ điền vào form, bấm Save mới lưu.
 
@@ -548,7 +549,6 @@ Giới hạn:
 - Các task cùng project dùng chung thư mục. Review có thể thấy thay đổi chưa commit của task khác.
 - Danh sách file nhạy cảm chỉ áp dụng cho gợi ý `@`. Nó không ngăn CLI đọc các file đó.
 - Agent kế thừa biến môi trường của server.
-- Xóa task không xóa file đính kèm trên đĩa.
 - Tiêu chí nghiệm thu về giao diện chưa có test tự động trong repo.
 
 ## 12. Thứ tự triển khai

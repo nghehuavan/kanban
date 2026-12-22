@@ -82,7 +82,7 @@ export function openProject(project) {
     }).catch(() => {}); // api() already showed the reason
   } }, tabs('Project settings', [{ name: 'General', node: general }, { name: 'Skills', node: skills.node }]), general, skills.node);
   const initial = JSON.stringify(body());
-  const remove = project ? [el('button', { class: 'button is-quiet is-del', type: 'button', onclick: () => removeProject(project) }, icon('trash'), el('span', {}, 'Remove project')), el('span', { class: 'spacer' })] : [];
+  const remove = project ? [el('button', { class: 'button is-quiet is-del', type: 'button', onclick: () => deleteProject(project) }, icon('trash'), el('span', {}, 'Delete project')), el('span', { class: 'spacer' })] : [];
   openModal(project ? 'Project settings' : 'Add project', [form], [...remove, cancelButton(), save],
     { cls: 'is-wide', guard: () => JSON.stringify(body()) !== initial });
   (project ? name : folder).focus();
@@ -115,8 +115,8 @@ export function openStep(project, step) {
   openModal(`${name} settings`, [form], [cancelButton(), save], { cls: 'is-wide', guard: () => JSON.stringify(body()) !== initial });
   prompt.focus();
 }
-async function removeProject(project) {
-  if (!await askConfirm(`Remove "${project.name}" and all its tasks from the board? The folder on disk is not deleted.`, 'Remove')) return;
+async function deleteProject(project) {
+  if (!await askConfirm(`Delete "${project.name}" with all its tasks, results, messages and attachments? This cannot be undone. The folder on disk is not deleted. Type the project name to confirm.`, 'Delete project', project.name)) return;
   await api('DELETE', `/api/projects/${project.id}`);
   closeModal();
   closeTask(true);
@@ -139,11 +139,9 @@ function skillPicker(selected, { help, steps = STEPS }) {
     opened = new Set(S.skills.filter((s) => isChosen(s.id)).map((s) => s.group_id));
   }
   const isChosen = (id) => steps.some((step) => chosen[step].has(id));
-  const total = () => S.skills.filter((s) => isChosen(s.id)).length;
   load(selected);
   const search = el('input', { class: 'input is-small', type: 'search', placeholder: 'Search skills', 'aria-label': 'Search skills' });
   const filter = el('select', { 'aria-label': 'Filter by group' });
-  const count = el('span', { class: 'muted' });
   const list = el('div', { class: `skill-list ${single ? 'is-single' : ''}` });
   const creator = el('div', { class: 'skill-new hidden' });
   const node = el('div', { class: 'skill-picker' });
@@ -155,7 +153,6 @@ function skillPicker(selected, { help, steps = STEPS }) {
     filter.value = value;
   }
   function render() {
-    count.textContent = `${total()} selected`;
     const q = search.value.trim().toLowerCase();
     const shown = S.skills.filter((s) => s.name.toLowerCase().includes(q)
       && (!filter.value || (filter.value === 'chosen' ? isChosen(s.id) : s.group_id === Number(filter.value))));
@@ -180,7 +177,6 @@ function skillPicker(selected, { help, steps = STEPS }) {
     const boxes = steps.map((step) => {
       const box = el('input', { type: 'checkbox', 'aria-label': `${s.name}: ${STEP_NAMES[step]}`, checked: chosen[step].has(s.id), onchange: () => {
         box.checked ? chosen[step].add(s.id) : chosen[step].delete(s.id);
-        count.textContent = `${total()} selected`;
         onChange();
       } });
       return box;
@@ -226,7 +222,7 @@ function skillPicker(selected, { help, steps = STEPS }) {
   search.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
   filter.addEventListener('input', render);
   renderFilter(); render();
-  node.append(el('div', { class: 'skill-title' }, el('span', { class: 'label' }, 'Skills'), count),
+  node.append(el('span', { class: 'label skill-title' }, 'Skills'),
     help ? el('p', { class: 'help' }, help) : '', bar, creator, list);
   return {
     node,

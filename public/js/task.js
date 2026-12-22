@@ -255,7 +255,7 @@ $('#task-desc').oninput = (e) => autoGrow(e.target);
 $('#desc-box').ontoggle = () => autoGrow($('#task-desc'));
 $('#btn-task-del').onclick = async () => {
   const { id } = task;
-  if (await askConfirm('Delete this task, its results and its messages?')) await api('DELETE', `/api/tasks/${id}`).catch(() => {});
+  if (await askConfirm('Delete this task, its results, messages and attachments?')) await api('DELETE', `/api/tasks/${id}`).catch(() => {});
 };
 
 // ---------- Message box: text, attachments and @ file suggestions ----------

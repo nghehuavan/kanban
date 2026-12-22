@@ -158,13 +158,21 @@ export async function requestCloseModal() {
   closeModal();
 }
 
-// Confirmation box replacing the browser's confirm()
+// Confirmation box replacing the browser's confirm(). typed: text the user must type before the button works
 let confirmDone = null;
-export function askConfirm(text, yes = 'Delete') {
+export function askConfirm(text, yes = 'Delete', typed = '') {
   confirmDone?.(false);
   $('#confirm-text').textContent = text; $('#confirm-yes').textContent = yes;
+  const input = $('#confirm-input'), button = $('#confirm-yes');
+  // The same Vietnamese letter can be typed as one or two characters, so compare the normalized text
+  const matches = () => input.value.trim().normalize() === typed.trim().normalize();
+  input.value = ''; input.placeholder = typed;
+  input.classList.toggle('hidden', !typed);
+  input.oninput = () => { button.disabled = !matches(); };
+  input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && matches()) { e.preventDefault(); answerConfirm(true); } };
+  button.disabled = !!typed;
   $('#confirm').classList.add('is-active');
-  $('#confirm-yes').focus();
+  (typed ? input : button).focus();
   return new Promise((resolve) => { confirmDone = resolve; });
 }
 export function answerConfirm(ok) { $('#confirm').classList.remove('is-active'); confirmDone?.(ok); confirmDone = null; }
