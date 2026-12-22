@@ -14,7 +14,7 @@ const STEP_KINDS = ['rules', 'skill'];
 const STEP_ICONS = { plan: 'list', coding: 'code', review: 'eye', test: 'flask' };
 /** A part is the project or one step */
 const PARTS = ['project', ...STEPS];
-const NOTES = {
+const PROMPT_EXAMPLES = {
   project: 'What the code does not show, e.g. an approved order can no longer be changed…',
   plan: 'e.g. every plan must name the screens it affects…',
   coding: 'e.g. do not add packages without asking…',
@@ -45,16 +45,26 @@ export function openKnowledge(project) {
   // ---- One form per part. They all stay in memory, so what was chosen and typed is kept ----
   const forms = Object.fromEntries(PARTS.map((key) => [key, createForm(key)]));
   function createForm(key) {
-    const choices = (key === 'project' ? PROJECT_KINDS : STEP_KINDS).map((kind) => ({ kind, box: el('input', { type: 'checkbox', checked: true }) }));
+    const choices = (key === 'project' ? PROJECT_KINDS : STEP_KINDS).map((kind) => ({ kind, box: el('input', { type: 'checkbox', checked: true, onchange: showBuiltIn }) }));
+    const creates = (kind) => ({ rules: `Creates the Rules of the ${STEP_NAMES[key]} step`, skill: `Creates up to 8 guides for ${STEP_NAMES[key]}` })[kind]
+      || `Creates 1 document for ${S.researchPrompt.kinds[key][kind].steps.map((s) => STEP_NAMES[s]).join(', ')}`;
+    const builtIn = el('p', { class: 'built-in-rules' });
+    /** The fixed prompt of what is chosen now */
+    function showBuiltIn() {
+      const { opening, kinds, closing } = S.researchPrompt;
+      builtIn.textContent = [opening, ...choices.filter((c) => c.box.checked).map((c) => kinds[key][c.kind].text), closing].join('\n\n');
+    }
+    showBuiltIn();
     const agentId = project.steps[key === 'project' ? 'plan' : key].agent_id;
     const agent = el('select', {}, S.agents.map((a) => el('option', { value: a.id, selected: a.id === agentId }, a.name)));
-    const notes = el('textarea', { rows: 3, placeholder: NOTES[key] });
+    const prompt = el('textarea', { rows: 3, placeholder: PROMPT_EXAMPLES[key] });
     const research = el('button', { class: 'button is-link is-small', type: 'button', onclick: () => withLoading(research, () => generate(key)).catch(() => {}).finally(renderRun) }, icon('sparkles'), el('span', {}, 'Research'));
     const node = el('div', { class: 'form-stack' },
-      el('div', { class: 'knowledge-kinds', role: 'group', 'aria-label': 'What to research' }, choices.map(({ kind, box }) => el('label', { class: 'knowledge-kind' }, box, el('span', {}, el('b', {}, KINDS[kind].name), el('span', { class: 'muted' }, KINDS[kind].help))))),
+      el('div', { class: 'knowledge-kinds', role: 'group', 'aria-label': 'What to research' }, choices.map(({ kind, box }) => el('label', { class: 'knowledge-kind' }, box, el('span', {}, el('b', {}, KINDS[kind].name), el('span', { class: 'muted' }, KINDS[kind].help), el('span', { class: 'muted' }, creates(kind)))))),
       field('AI agent', agent),
-      field('Notes for the agent', notes, { extra: el('p', { class: 'help' }, 'Optional. The documents are written in the language of these notes. Do not enter passwords, keys or personal data.') }));
-    return { choices, agent, notes, research, node };
+      field('Prompt', prompt),
+      fold({ name: 'Built-in prompt', iconName: 'info', count: 'For what is chosen', open: false }, [builtIn]).node);
+    return { choices, agent, prompt, research, node };
   }
   const stop = el('button', { class: 'button is-danger is-outlined is-small', type: 'button', onclick: () => withLoading(stop, () => api('POST', `${url}/stop`)).catch(() => {}) }, icon('stop'), el('span', {}, 'Stop'));
   const status = el('div', { class: 'knowledge-run' });
@@ -63,7 +73,7 @@ export function openKnowledge(project) {
   const panel = el('div', { class: 'form-stack', role: 'tabpanel' });
 
   async function generate(part) {
-    const { choices, agent, notes } = forms[part];
+    const { choices, agent, prompt } = forms[part];
     const kinds = choices.filter((c) => c.box.checked).map((c) => c.kind);
     if (!kinds.length) return toast('Choose what to research');
     const affected = data.documents.filter((d) => kinds.includes(d.kind) && (part === 'project' || d.steps.includes(part)));
@@ -73,7 +83,7 @@ export function openKnowledge(project) {
     const waiting = affected.filter((d) => d.draft !== null);
     if (waiting.length && !await askConfirm(`These drafts are not applied yet: ${names(waiting)}. The agent updates them and may replace them. Continue?`, 'Research')) return undefined;
     show(await api('POST', `${url}/generate`, {
-      kinds, agent_id: Number(agent.value), notes: notes.value, ...(part === 'project' ? {} : { rule_steps: [part], skill_steps: [part] }),
+      kinds, agent_id: Number(agent.value), prompt: prompt.value, ...(part === 'project' ? {} : { rule_steps: [part], skill_steps: [part] }),
     }));
   }
 
@@ -231,7 +241,7 @@ export function openKnowledge(project) {
   }
   const load = async () => {
     show(await api('GET', url));
-    for (const key of data.run ? partsOf(data.run) : []) forms[key].notes.value ||= data.run.notes;
+    for (const key of data.run ? partsOf(data.run) : []) forms[key].prompt.value ||= data.run.prompt;
   };
   open = {
     projectId: project.id, node, load,

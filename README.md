@@ -83,7 +83,7 @@ The texts were written for this board. Their ideas come from [superpowers](https
 An agent can study the project folder and describe it for the other agents:
 
 1. Press **Knowledge** next to **Settings** in the header of the project. It has one tab per part: **Project** (business, architecture, coding style), **Plan**, **Coding**, **Review** and **Test** (rules: what the step must always or never do; skills: guides for work that comes back often). The agent takes the role that fits each part, e.g. business analyst for Business and test engineer for Test.
-2. In a tab, choose what you need and the agent, add what the code does not show in the notes, then press **Research**. Each part is researched on its own. Start with the project, because the steps build on it. You can close the dialog meanwhile.
+2. In a tab, choose what you need and the agent, write in the prompt what to focus on or what the code does not show (**Built-in prompt** shows the fixed part for what you chose), then press **Research**. Each part is researched on its own. Start with the project, because the steps build on it. You can close the dialog meanwhile.
 3. Correct each draft, answer what it lists under "Needs confirmation", and choose the steps that receive it. Delete the drafts you do not want with the trash button, or all of the tab with **Clean Plan drafts**, then press **Apply Plan**. Both buttons act on the tab you are in.
 
 - Steps receive only applied documents. A new draft does not change the version in use until you apply it.

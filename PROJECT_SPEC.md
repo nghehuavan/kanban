@@ -448,13 +448,13 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `POST /api/agents/test` | Kiểm tra cấu hình chưa lưu trong form |
 | `GET/POST /api/projects`, `PUT/DELETE /api/projects/:id` | Project |
 | `GET /api/projects/:id/knowledge` | `{ run, documents }`. Các lệnh sửa bên dưới cũng trả về dạng này |
-| `POST /api/projects/:id/knowledge/generate` | `{ kinds, rule_steps?, skill_steps?, agent_id, notes }`. Tạo bản nháp. Thiếu danh sách bước thì tạo cho cả bốn bước |
+| `POST /api/projects/:id/knowledge/generate` | `{ kinds, rule_steps?, skill_steps?, agent_id, prompt }`. Tạo bản nháp. Thiếu danh sách bước thì tạo cho cả bốn bước |
 | `POST /api/projects/:id/knowledge/stop` | Dừng agent |
 | `PUT /api/projects/:id/knowledge/:documentId` | `{ content, steps }`. Áp dụng tài liệu |
 | `DELETE /api/projects/:id/knowledge/:documentId` | Xóa tài liệu |
 | `DELETE /api/projects/:id/knowledge/:documentId/draft` | Bỏ bản nháp |
 | `GET /api/models/:type` | Danh sách model `[{ id, label }]` |
-| `GET /api/meta` | `{ home, step_rules, built_in_skills, dev }` |
+| `GET /api/meta` | `{ home, step_rules, built_in_skills, research_prompt, dev }` |
 | `GET /api/fs/list?path=&hidden=1` | `{ path, parent, drives, dirs }` |
 | `GET /api/projects/:id/files?q=` | Gợi ý file |
 | `GET /api/projects/:id/tasks` | Danh sách task |
@@ -550,7 +550,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Trình sửa AI Agents:** danh sách và ô tìm bên trái, form bên phải. Mỗi mục giữ bản nháp riêng và hiện `Unsaved`. Đóng khi còn thay đổi thì hỏi lại.
 
-**Hộp thoại Knowledge** mở bằng nút có icon và chữ `Knowledge`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung, agent (mặc định là agent của bước), ghi chú, nút **Research**, tiến trình và danh sách tài liệu riêng. Tab hiện số tài liệu, và icon quay khi phần đó đang chạy; mỗi tài liệu sửa được, chọn được bước nhận, và bản nháp có nút xóa ngay trên dòng tên (bản đang dùng, nếu có, được giữ). Chân hộp thoại có **Clean <phần> drafts** và **Apply <phần> (n)**, chỉ tác động lên tab đang mở và luôn hỏi lại. Không có nút cho tất cả các phần. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
+**Hộp thoại Knowledge** mở bằng nút có icon và chữ `Knowledge`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt, prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách tài liệu riêng. Tab hiện số tài liệu, và icon quay khi phần đó đang chạy; mỗi tài liệu sửa được, chọn được bước nhận, và bản nháp có nút xóa ngay trên dòng tên (bản đang dùng, nếu có, được giữ). Chân hộp thoại có **Clean <phần> drafts** và **Apply <phần> (n)**, chỉ tác động lên tab đang mở và luôn hỏi lại. Không có nút cho tất cả các phần. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
 
 **Form project** có hai tab, dùng chung một nút Save. Tab **Skills** chứa một ô nhập skill cho mọi bước. Tab **General**: thư mục và nút Choose, tên, bốn ô chọn agent, prompt, rule.
 

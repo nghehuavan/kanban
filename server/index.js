@@ -63,7 +63,7 @@ route('delete', '/api/projects/:id/knowledge/:documentId', (id, body, req) => kn
 route('delete', '/api/projects/:id/knowledge/:documentId/draft', (id, body, req) => knowledge.discardDraft(id, req.params.documentId));
 route('get', '/api/models/:type', (id, body, req) => settings.listModels(req.params.type));
 
-route('get', '/api/meta', () => ({ home: os.homedir(), step_rules: STEP_RULES, built_in_skills: BUILT_IN_SKILLS, dev: process.env.KANBAN_DEV === '1' }));
+route('get', '/api/meta', () => ({ home: os.homedir(), step_rules: STEP_RULES, built_in_skills: BUILT_IN_SKILLS, research_prompt: knowledge.BUILT_IN_PROMPT, dev: process.env.KANBAN_DEV === '1' }));
 route('get', '/api/fs/list', (id, body, req) => files.listFolders(String(req.query.path || ''), req.query.hidden === '1'));
 route('get', '/api/projects/:id/files', (id, body, req) => files.suggestFiles(settings.getProject(id).path, String(req.query.q || '')));
 
