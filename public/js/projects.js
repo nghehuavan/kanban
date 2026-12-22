@@ -86,8 +86,14 @@ export function openStep(project, step) {
   const prompt = el('textarea', { rows: 5, placeholder: `How the agent should do the ${name} step…` }, own.prompt);
   const rules = el('textarea', { rows: 5, placeholder: `Rules the ${name} step must follow…` }, own.rules);
   const builtIn = fold({ name: 'Built-in rules', iconName: 'info', count: 'Always sent', open: false }, [el('p', { class: 'built-in-rules' }, S.stepRules[step])]);
-  const skills = skillsField(own.skills, { rows: 10, help: `Sent only to the ${name} step in this project. They win over the skills of the project.` });
-  const body = () => ({ steps: { [step]: { prompt: prompt.value.trim(), rules: rules.value.trim(), skills: skills.value() } } });
+  const skills = skillsField(own.skills, { rows: 10, help: `Sent only to the ${name} step in this project. They win over the skills of the project and the built-in skills.` });
+  const useBuiltIn = el('input', { type: 'checkbox', class: 'switch is-safe', checked: !!own.built_in_skills });
+  const useBuiltInRow = el('label', { class: 'switch-row' },
+    el('span', {}, el('span', { class: 'switch-title' }, 'Use built-in skills'),
+      el('span', { class: 'help' }, `General practices for the ${name} step, about ${countTokens(S.builtInSkills[step]).toLocaleString('en')} tokens in every run. Everything you write wins over them.`)),
+    useBuiltIn);
+  const builtInSkills = fold({ name: 'Built-in skills', iconName: 'spark', count: 'Read only', open: false }, [el('p', { class: 'built-in-rules' }, S.builtInSkills[step])]);
+  const body = () => ({ steps: { [step]: { prompt: prompt.value.trim(), rules: rules.value.trim(), skills: skills.value(), built_in_skills: useBuiltIn.checked } } });
   const save = el('button', { class: 'button is-link', type: 'submit', form: 'step-form' }, 'Save');
   const form = el('form', { id: 'step-form', class: 'form-stack', novalidate: true, onsubmit: (e) => {
     e.preventDefault();
@@ -102,7 +108,7 @@ export function openStep(project, step) {
   } },
     field('Prompt', prompt, { extra: el('p', { class: 'help' }, 'Sent only to this step in this project. Leave empty to send nothing.') }),
     field('Rules', rules, { extra: el('p', { class: 'help' }, 'Added to the built-in rules, which win when they disagree. Leave empty to add nothing.') }),
-    builtIn.node, skills.node);
+    builtIn.node, skills.node, useBuiltInRow, builtInSkills.node);
   const initial = JSON.stringify(body());
   openModal(`${name} settings`, [form], [cancelButton(), save], { cls: 'is-wide', guard: () => JSON.stringify(body()) !== initial });
   prompt.focus();

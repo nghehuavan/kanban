@@ -52,6 +52,7 @@ function connect() {
 const [meta] = await Promise.all([api('GET', '/api/meta'), reloadAll()]);
 S.home = meta.home;
 S.stepRules = meta.step_rules;
+S.builtInSkills = meta.built_in_skills;
 S.dev = meta.dev;
 connect();
 const saved = Number(localStorage.getItem('projectId'));

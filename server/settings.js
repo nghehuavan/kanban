@@ -87,10 +87,10 @@ export function listModels(type) {
 }
 
 // ---------- Projects ----------
-/** steps: { plan: { agent_id, prompt, rules, skills }, coding: … } */
+/** steps: { plan: { agent_id, prompt, rules, skills, built_in_skills }, coding: … } */
 const toProject = (p) => ({
   ...p,
-  steps: Object.fromEntries(db.prepare('SELECT step, agent_id, prompt, rules, skills FROM project_steps WHERE project_id=?').all(p.id).map(({ step, ...row }) => [step, row])),
+  steps: Object.fromEntries(db.prepare('SELECT step, agent_id, prompt, rules, skills, built_in_skills FROM project_steps WHERE project_id=?').all(p.id).map(({ step, ...row }) => [step, row])),
 });
 export const listProjects = () => db.prepare('SELECT * FROM projects ORDER BY id').all().map(toProject);
 export const getProject = (id) => toProject(need('projects', id, 'Project'));
@@ -106,7 +106,8 @@ export const saveProject = db.transaction((id, body) => {
     const given = body.steps?.[step] ?? {};
     const { agent_id: agentId } = given;
     if (agentId !== undefined || !cur) setStepAgent(p.id, step, Number(agentId) || 0);
-    setStepText(p.id, step, pickText(given, ['prompt', 'rules', 'skills']));
+    setStepFields(p.id, step, pickText(given, ['prompt', 'rules', 'skills']));
+    if (given.built_in_skills !== undefined) setStepFields(p.id, step, { built_in_skills: given.built_in_skills ? 1 : 0 });
   }
   return getProject(p.id);
 });
@@ -114,6 +115,6 @@ function setStepAgent(projectId, step, agentId) {
   if (!find('agents', agentId)) throw httpError(400, `Choose an AI agent for the ${STEP_NAMES[step]} step`);
   db.prepare('INSERT INTO project_steps (project_id, step, agent_id) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET agent_id=excluded.agent_id').run(projectId, step, agentId);
 }
-function setStepText(projectId, step, texts) {
-  for (const [column, value] of Object.entries(texts)) db.prepare(`UPDATE project_steps SET ${column}=? WHERE project_id=? AND step=?`).run(value, projectId, step);
+function setStepFields(projectId, step, fields) {
+  for (const [column, value] of Object.entries(fields)) db.prepare(`UPDATE project_steps SET ${column}=? WHERE project_id=? AND step=?`).run(value, projectId, step);
 }

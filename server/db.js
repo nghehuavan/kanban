@@ -43,6 +43,7 @@ const SCHEMA = `
     prompt TEXT NOT NULL DEFAULT '',
     rules TEXT NOT NULL DEFAULT '',
     skills TEXT NOT NULL DEFAULT '',  -- sent to this step only
+    built_in_skills INTEGER NOT NULL DEFAULT 1,  -- 1: also send the built-in skills of this step
     rules_draft TEXT,  -- rules proposed by an agent and waiting for the user, NULL: none
     PRIMARY KEY (project_id, step)
   );
@@ -96,7 +97,7 @@ const SCHEMA = `
 /** CREATE TABLE IF NOT EXISTS does not change a table that is already there. */
 function addMissingColumns() {
   const text = "TEXT NOT NULL DEFAULT ''";
-  for (const [table, name, type] of [['projects', 'rules', text], ['projects', 'skills', text], ['project_steps', 'skills', text], ['agents', 'lean', 'INTEGER NOT NULL DEFAULT 1'], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['project_steps', 'rules_draft', 'TEXT'], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
+  for (const [table, name, type] of [['projects', 'rules', text], ['projects', 'skills', text], ['project_steps', 'skills', text], ['agents', 'lean', 'INTEGER NOT NULL DEFAULT 1'], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['project_steps', 'rules_draft', 'TEXT'], ['project_steps', 'built_in_skills', 'INTEGER NOT NULL DEFAULT 1'], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
     const exists = db.pragma(`table_info(${table})`).some((c) => c.name === name);
     if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }

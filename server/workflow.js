@@ -1,4 +1,5 @@
 // The workflow, as pure functions: what a task may do, what an agent is told, and how a run ended.
+import fs from 'node:fs';
 
 export const STEPS = ['plan', 'coding', 'review', 'test'];
 const COLUMNS = [...STEPS, 'done'];
@@ -55,6 +56,8 @@ export const STEP_RULES = {
 - Prove that the work meets the task by running it, not by reading it. Start from the Verification section of plan.md.
 - Report real results only. Say clearly what you could not run.`,
 };
+/** General working methods of each step, from server/skills/. Read once at the start. A project can turn them off for a step. */
+export const BUILT_IN_SKILLS = Object.fromEntries(STEPS.map((step) => [step, fs.readFileSync(new URL(`./skills/${step}.md`, import.meta.url), 'utf8').replaceAll('\r\n', '\n').trim()]));
 /** Headings of each document, with what belongs under them */
 const OUTLINES = {
   plan: ['Goal', 'Scope: what is included and what is not', 'Files to change: path and what changes', 'Steps: in order, each one checkable', 'Risks', 'Verification: tests to add, commands to run, manual checks'],
@@ -82,7 +85,7 @@ const ending = (step) => [
  * Prompt of a new session.
  * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
- * project: with its own prompt, rules and skills, and those of each step;
+ * project: with its own prompt, rules and skills, and those of each step, where built_in_skills says whether to send the built-in ones;
  * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
 export function buildPrompt({ project, step, task, knowledge = [], documents, returned, previous, isRerun, inputs, files, log }) {
@@ -97,6 +100,7 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, re
     knowledge.length && section('project_knowledge', 'Where this disagrees with the code, trust the code and say so. Nothing under "Needs confirmation" is certain.', knowledge.map((k) => `\n# ${k.name}\n${k.content}`).join('\n')),
     own.skills && section('step_skills', own.skills),
     project.skills && section('project_skills', project.skills),
+    own.built_in_skills && section('built_in_skills', 'General practices for this step. Use the parts that fit the size and kind of this task.', BUILT_IN_SKILLS[step]),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),

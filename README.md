@@ -56,13 +56,27 @@ They are stored in the database with the task, not in the project folder. Coding
 
 | Item | What it is |
 | --- | --- |
-| Skills | Guidelines you write, as Markdown. One text for the project (every step receives it) and one for each step. Nothing is built in, and an empty text sends nothing |
+| Skills | Guidelines you write, as Markdown. One text for the project (every step receives it) and one for each step. An empty text sends nothing |
+| Built-in skills | General practices for each step, on by default. Turn them off for a step in its settings |
 | AI Agents | CLI, model, effort, command, extra arguments, permissions and token saving |
 | Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Skills**: the skills for every step. |
-| Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project. |
+| Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project, and whether it uses the built-in skills. |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
-Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills of the step > skills of the project.
+Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills of the step > skills of the project > built-in skills.
+
+### Built-in skills
+
+| File in `server/skills/` | Covers |
+| --- | --- |
+| `plan.md` | Understanding the request, comparing approaches, risks, small steps that can be checked |
+| `coding.md` | Small steps, test first where it fits, finding the cause of a failure, handling review findings, checks before finishing |
+| `review.md` | Comparing with the request first, then correctness, security and maintainability; severities and when to fail |
+| `test.md` | Choosing cases by risk, tests worth keeping, failures, conclusions from evidence |
+
+They fit any language or framework and are sent only to their own step. A change to a file reaches every project after a restart of the server. For one project, write your own skills instead; they win.
+
+The texts were written for this board. Their ideas come from [superpowers](https://github.com/obra/superpowers) (MIT), [agent-skills](https://github.com/addyosmani/agent-skills) (MIT) and [Google Engineering Practices](https://github.com/google/eng-practices) (CC BY 3.0).
 
 ## Project knowledge
 
@@ -115,6 +129,7 @@ server/settings.js   AI agents and projects
 server/knowledge.js  Project knowledge: runs the agent that studies a project, stores drafts and applied documents
 server/tasks.js      Tasks: runs steps, stores their documents; emits "finished" after each run
 server/workflow.js   Pure rules: allowed actions, step rules, prompts, how a run ended
+server/skills/       Built-in skills, one Markdown file per step
 server/runner.js     Starts the CLIs and parses their output
 server/agent-check.js  Finds the working CLIs and chooses the default agent
 server/files.js      Folder picker, @ suggestions, uploads
@@ -127,7 +142,7 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/knowledge.js    Knowledge dialog of a project
   js/settings.js     AI Agents editor
   js/agent-check.js  Dialog that checks the agent CLIs
-test/skills.test.js  Skills, order of the prompt and token saving
+test/skills.test.js  Built-in skills, order of the prompt and the switch of each step
 ```
 
 **Automatic mode later:** listen to the `finished` event in `server/tasks.js` and call `nextStep`, `returnStep` and `runStep`. They enforce the same rules as the buttons; `runCount` can limit the loop.
