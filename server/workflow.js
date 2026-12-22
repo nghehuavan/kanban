@@ -72,7 +72,7 @@ const documentSection = (step, content) => section(`document name="${documentNam
 const attached = (files) => section('attached_files', 'Read them directly from these paths:', ...files.map((f) => `- ${f}`));
 /** How to finish: the document of the step, then the result line */
 const ending = (step) => [
-  `When the step is complete, your final message is saved as ${documentName(step)}. The other steps see only that document, so it must be complete, in Markdown, with nothing before it. Use these headings, translating only the text under them:`,
+  `When the step is complete, your final message is saved as ${documentName(step)}. The other steps see only that document, so it must be complete, in Markdown, with nothing before it. Keep it short: do not repeat the earlier documents or paste code that can be read in the files. Use these headings, translating only the text under them:`,
   OUTLINES[step].map((line) => `## ${line}`).join('\n'),
   'If you need an answer from the user, write only your questions instead.',
   `The last line of your final message must be exactly one of the lines below, with nothing after it. ${MARKERS[hasVerdict(step) ? 'verdict' : 'plain']}`,
@@ -82,25 +82,27 @@ const ending = (step) => [
  * Prompt of a new session.
  * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
+ * project: with its own prompt, rules and skills, and those of each step;
  * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
-export function buildPrompt({ project, step, task, skills, knowledge = [], documents, returned, previous, isRerun, inputs, files, log }) {
+export function buildPrompt({ project, step, task, knowledge = [], documents, returned, previous, isRerun, inputs, files, log }) {
   const own = project.steps[step];
   return [
-    section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task.'),
-    project.rules && section('project_rules', 'Rules of this project for every step. They win over the project prompt, the rules and prompt of the step, and the skills.', project.rules),
-    project.prompt && section('project_prompt', 'Instructions of this project for every step. They win over the rules and prompt of the step, and the skills, but not over the project rules.', project.prompt),
-    section('step_rules', 'These rules win over the skills, but not over the project rules and the project prompt.', STEP_RULES[step]),
-    own.rules && section('custom_step_rules', 'More rules for this step in this project. They win over the step prompt and the skills, but not over the rules above.', own.rules),
-    own.prompt && section('step_prompt', 'How to do this step in this project. It wins over the skills, but not over anything above.', own.prompt),
-    knowledge.length && section('project_knowledge', 'What is known about this project. It wins over the skills, but not over anything above. Where it disagrees with the code, trust the code and say so. Nothing under "Needs confirmation" is certain.', knowledge.map((k) => `\n# ${k.name}\n${k.content}`).join('\n')),
-    skills.length && section('skills', 'Guidelines to follow within the step rules. Where they disagree, the more specific one wins.', skills.map((s) => `\n# ${s.name}\n${s.content}`).join('\n')),
+    section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task. Where the rules, prompts, knowledge and skills below disagree, the section that comes first wins. user_input wins over all of them.'),
+    project.rules && section('project_rules', project.rules),
+    project.prompt && section('project_prompt', project.prompt),
+    section('step_rules', STEP_RULES[step]),
+    own.rules && section('custom_step_rules', own.rules),
+    own.prompt && section('step_prompt', own.prompt),
+    knowledge.length && section('project_knowledge', 'Where this disagrees with the code, trust the code and say so. Nothing under "Needs confirmation" is certain.', knowledge.map((k) => `\n# ${k.name}\n${k.content}`).join('\n')),
+    own.skills && section('step_skills', own.skills),
+    project.skills && section('project_skills', project.skills),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
     isRerun && section('previous_run', 'This step ran before. An earlier run may have left changes in the files, so check their current state and continue from there.', previous && `The last complete ${documentName(step)}:\n${previous}`),
     log.length && section('conversation', 'The conversation of this step so far:', log.map((m) => `[${m.role}] ${m.content}`).join('\n\n')),
-    inputs.length && section('user_input', 'What the user said during this task. It wins over everything above; later messages win over earlier ones.',
+    inputs.length && section('user_input', 'Later messages win over earlier ones.',
       inputs.map((m) => `[${STEP_NAMES[m.step]}]${m.reply_to ? ` Question from the agent:\n${m.reply_to}\nAnswer:` : ''} ${m.content}`).join('\n\n')),
     files.length && attached(files),
     section('request', `Do the ${STEP_NAMES[step]} step now.`, ending(step)),

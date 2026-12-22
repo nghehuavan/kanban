@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { db, httpError } from './db.js';
 import { isDirectory, onlyUploads, removeUploads } from './files.js';
 import { stepKnowledge } from './knowledge.js';
-import { getProject, stepSkills } from './settings.js';
+import { getProject } from './settings.js';
 import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName, stripMarker } from './workflow.js';
 import { runCli, killRun, killTree } from './runner.js';
 
@@ -242,7 +242,6 @@ function newSessionPrompt(task, project, { isRerun, log }) {
   const inputs = db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' ORDER BY id").all(task.id).map(toMessage);
   return buildPrompt({
     project, task, step: task.step, isRerun, log,
-    skills: stepSkills(project.id, task.step),
     knowledge: stepKnowledge(project.id, task.step),
     documents: rows.slice(0, index).filter((r) => r.result),
     returned: rows.find((r) => r.step === own.return_from && r.result),

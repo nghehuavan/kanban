@@ -1,23 +1,20 @@
-// Editors for skills and AI agents: item list on the left, form on the right
-import { S, STEP_NAMES, reload, reloadAll, stepsWith } from './store.js';
-import { $, el, icon, api, field, autoGrow, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter, fold, isModalOpen, requestCloseModal } from './ui.js';
+// Editor for AI agents: item list on the left, form on the right
+import { S, reload, reloadAll } from './store.js';
+import { $, el, icon, api, field, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter, isModalOpen, requestCloseModal } from './ui.js';
 import { fixSteps, openAgentCheck } from './agent-check.js';
 
 /**
  * cfg: { title, noun, key (list in S), url, blank(), form(item) -> { form, focus, label(), sub(), body(), validate(), shown? },
- *        sections?() -> [{ name, has(item), icon?, remove? }], deleteNote?(item), tool? (extra button above the list),
+ *        deleteNote?(item), tool? (extra button above the list),
  *        test?(item, body) (request that tests the settings in the form) }
  * With test, the form also has testKey() (changes with the settings that matter) and showTest(live, retry) -> { icon, cls, label } or null.
  * A test runs after such a setting changes, and after saving settings that have no result yet.
- * Sections with an icon are shown as collapsible groups.
- * Items with is_default cannot be deleted; their button restores the original content instead.
  */
 function openEditor(cfg) {
   const noun = cfg.noun.toLowerCase();
   const search = el('input', { class: 'input is-small', type: 'search', placeholder: 'Search', 'aria-label': `Search ${noun}s` });
   const items = el('div', { class: 'role-items' });
   const pane = el('div', { class: 'role-pane' });
-  const collapsed = new Set(); // names of the closed sections
   let active = null;
   const add = el('button', { class: 'button is-quiet', onclick: () => {
     const entry = createEntry(cfg.blank());
@@ -51,9 +48,7 @@ function openEditor(cfg) {
     entry.view.form.addEventListener('input', () => { entry.dirty = true; entry.refresh(); });
     if (cfg.test) watchSettings(entry);
     entry.view.form.addEventListener('submit', (e) => { e.preventDefault(); if (!entry.save.disabled) saveEntry(entry); });
-    entry.del.textContent = item.is_default ? 'Reset to default' : item.id ? `Delete ${noun}` : 'Discard';
-    entry.del.classList.toggle('is-danger', !item.is_default);
-    entry.del.disabled = !!item.is_default && !item.is_edited;
+    entry.del.textContent = item.id ? `Delete ${noun}` : 'Discard';
     entry.refresh();
   }
   function renderList() {
@@ -61,20 +56,7 @@ function openEditor(cfg) {
     const shown = entries.filter((x) => !q || x.view.label().toLowerCase().includes(q));
     const fresh = shown.filter((x) => !x.item.id);
     const saved = shown.filter((x) => x.item.id);
-    const sections = cfg.sections?.() || [{ has: () => true }];
-    items.replaceChildren(...fresh.map((x) => x.node), ...sections.flatMap((s) => {
-      const nodes = saved.filter((x) => s.has(x.item)).map((x) => x.node);
-      if (!nodes.length && (q || !s.remove)) return [];
-      const remove = !nodes.length && s.remove
-        ? el('button', { class: 'button is-small is-quiet is-del', title: 'Delete group', 'aria-label': `Delete group ${s.name}`, onclick: async () => { await s.remove(); renderList(); } }, icon('trash')) : null;
-      if (s.icon) {
-        return [fold({
-          name: s.name, iconName: s.icon, count: nodes.length, action: remove, open: !!q || !collapsed.has(s.name),
-          onToggle: (open) => { if (!q) open ? collapsed.delete(s.name) : collapsed.add(s.name); },
-        }, nodes).node];
-      }
-      return [...(s.name ? [el('div', { class: 'role-section' }, s.name, remove)] : []), ...nodes];
-    }));
+    items.replaceChildren(...fresh.map((x) => x.node), ...saved.map((x) => x.node));
   }
   function select(entry) {
     active = entry;
@@ -128,7 +110,6 @@ function openEditor(cfg) {
     await settingsChanged();
     setItem(entry, saved);
     entries.sort((a, b) => !!a.item.id - !!b.item.id || position(a) - position(b));
-    collapsed.delete(cfg.sections?.().find((s) => s.has(saved))?.name); // keep the saved item visible
     renderList();
     if (active === entry) select(entry);
     toast(message, 'is-success');
@@ -136,11 +117,6 @@ function openEditor(cfg) {
   }
   async function removeEntry(entry) {
     const { item } = entry;
-    if (item.is_default) {
-      if (!await askConfirm(`Restore the original content of "${item.name}"? Your changes will be lost.`, 'Reset')) return;
-      await applySaved(entry, await api('PUT', `${cfg.url}/${item.id}`, { reset: true }), `${cfg.noun} reset`);
-      return;
-    }
     if (item.id) {
       if (!await askConfirm([`Delete ${noun} "${item.name}"?`, cfg.deleteNote?.(item)].filter(Boolean).join(' '))) return;
       await api('DELETE', `${cfg.url}/${item.id}`);
@@ -165,72 +141,13 @@ async function settingsChanged() {
   document.dispatchEvent(new Event('settings-changed'));
 }
 
-// ---- Skills ----
-export const groupOptions = (selected) => S.groups.map((g) => el('option', { value: g.id, selected: g.id === selected }, g.name));
-
-const GROUP_ICONS = {
-  Plan: 'list', Coding: 'code', Review: 'eye', Test: 'flask',
-  Frontend: 'monitor', Backend: 'server', Database: 'database', Mobile: 'phone',
-};
-export const groupIcon = (group) => (group.is_default && GROUP_ICONS[group.name]) || 'folder';
-
-export const openSkills = () => openEditor({
-  title: 'Skills', noun: 'Skill', key: 'skills', url: '/api/skills',
-  blank: () => ({ name: '', group_id: S.groups[0].id, content: '' }),
-  sections: () => S.groups.map((g) => ({
-    name: g.name,
-    icon: groupIcon(g),
-    has: (s) => s.group_id === g.id,
-    remove: g.is_default ? null : async () => { await api('DELETE', `/api/skill-groups/${g.id}`); await reload('groups'); },
-  })),
-  form: skillForm,
-  deleteNote: (skill) => {
-    const uses = S.projects.map((p) => [p.name, stepsWith(p, (s) => s.skill_ids.includes(skill.id))]).filter(([, steps]) => steps.length);
-    return uses.length ? `It will be removed from ${uses.map(([name, steps]) => `${name} (${steps.map((s) => STEP_NAMES[s]).join(', ')})`).join(', ')}.` : '';
-  },
-});
-function skillForm(k) {
-  const name = el('input', { value: k.name, placeholder: 'e.g. Company API rules', readonly: !!k.is_default });
-  const group = el('select', { disabled: !!k.is_default }, groupOptions(k.group_id));
-  const content = el('textarea', { rows: 14, placeholder: 'Rules the agent should follow…' }, k.content);
-  content.addEventListener('input', () => autoGrow(content));
-  const nameField = requiredField('Name', name, 'Name is required');
-  const newGroup = el('input', { class: 'input is-small', placeholder: 'New group name', 'aria-label': 'New group name' });
-  const addGroup = el('button', { class: 'button is-small', type: 'button', onclick: () => withLoading(addGroup, async () => {
-    const g = await api('POST', '/api/skill-groups', { name: newGroup.value });
-    await reload('groups');
-    group.replaceChildren(...groupOptions(g.id));
-    newGroup.value = '';
-    group.dispatchEvent(new Event('input', { bubbles: true }));
-  }) }, 'Add group');
-  newGroup.addEventListener('input', (e) => e.stopPropagation());
-  newGroup.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addGroup.click(); } });
-  return {
-    form: el('form', { class: 'form-stack', novalidate: true },
-      el('div', { class: 'form-grid' }, nameField.node,
-        field('Group', group, { extra: k.is_default ? null : el('div', { class: 'new-group' }, newGroup, addGroup) })),
-      field('Content', content, { extra: el('p', { class: 'help' }, 'Changes apply from the next run.') }),
-      submitOnEnter()),
-    focus: name,
-    label: () => name.value.trim(),
-    sub: () => (k.is_default ? (k.is_edited ? 'Edited' : '') : 'Custom'),
-    body: () => ({ name: name.value, content: content.value, group_id: Number(group.value) }),
-    validate: nameField.validate,
-    shown: () => {
-      // Groups may have been added or removed since this form was built
-      if (!k.is_default) group.replaceChildren(...groupOptions(Number(group.value)));
-      autoGrow(content);
-    },
-  };
-}
-
 // ---- AI agents: Claude or Antigravity with a model, effort and permissions ----
 export const openAgents = () => openEditor({
   title: 'AI Agents', noun: 'Agent', key: 'agents', url: '/api/agents',
-  blank: () => ({ name: '', type: 'claude', command: 'claude', model: 'opus', effort: '', extra_args: '', auto_approve: 1 }),
+  blank: () => ({ name: '', type: 'claude', command: 'claude', model: 'opus', effort: '', extra_args: '', auto_approve: 1, lean: 1 }),
   form: agentForm,
   // Saved settings are tested by id, which also allows a command that was just typed and saved
-  test: (a, body) => (a.id && Object.keys(body).every((k) => k === 'auto_approve' || body[k].trim() === a[k])
+  test: (a, body) => (a.id && Object.keys(body).every((k) => typeof body[k] === 'boolean' || body[k].trim() === a[k])
     ? api('POST', `/api/agents/${a.id}/check`) : api('POST', '/api/agents/test', body)),
   tool: el('button', { class: 'button is-quiet', onclick: async () => {
     await requestCloseModal();
@@ -268,6 +185,7 @@ function agentForm(a) {
   const command = el('input', { value: a.command, placeholder: 'Command name or absolute path' });
   const extra = el('input', { value: a.extra_args || '', placeholder: 'Optional CLI flags' });
   const auto = el('input', { type: 'checkbox', class: 'switch', checked: !!a.auto_approve });
+  const lean = el('input', { type: 'checkbox', class: 'switch is-safe', checked: !!a.lean });
   const testResult = el('div', { class: 'agent-test', 'aria-live': 'polite' });
   const autoName = el('div', { class: 'auto-name' });
   const commandField = requiredField('Command', command, 'Command is required');
@@ -309,7 +227,14 @@ function agentForm(a) {
     if (model.value !== CUSTOM_MODEL) fillModels(models, modelValue(), effort.value);
     showName();
   }
+  const leanRow = el('label', { class: 'switch-row' },
+    el('span', {}, el('span', { class: 'switch-title' }, 'Save tokens'),
+      el('span', { class: 'help' }, 'Claude starts without the MCP servers (Figma, Laravel Boost…) and skills installed on this computer. Turn it off if a step needs them.')),
+    lean);
+  const showLean = () => leanRow.classList.toggle('hidden', type.value !== 'claude'); // Antigravity has no such option
+  showLean();
   type.addEventListener('input', () => {
+    showLean();
     if (!command.value || Object.values(DEFAULT_COMMANDS).includes(command.value)) command.value = DEFAULT_COMMANDS[type.value];
     custom.classList.add('hidden'); custom.value = '';
     const same = type.value === a.type;
@@ -340,12 +265,13 @@ function agentForm(a) {
         el('span', {}, el('span', { class: 'switch-title' }, 'Auto-approve permissions'),
           el('span', { class: 'help' }, 'Every step using this agent edits files and runs commands without any permission check. Turn it off for projects you do not trust.')),
         auto),
+      leanRow,
       testResult,
       submitOnEnter()),
     focus: type,
     label,
     sub: () => [CLI_NAMES[type.value], a.is_preferred && 'Default', auto.checked && 'Auto-approve'].filter(Boolean).join(' · '),
-    body: () => ({ type: type.value, model: modelValue(), effort: effortValue(), command: command.value, extra_args: extra.value, auto_approve: auto.checked }),
+    body: () => ({ type: type.value, model: modelValue(), effort: effortValue(), command: command.value, extra_args: extra.value, auto_approve: auto.checked, lean: lean.checked }),
     validate: () => {
       if (model.value === CUSTOM_MODEL && !custom.value.trim()) { custom.classList.add('is-danger'); custom.focus(); return false; }
       return commandField.validate();

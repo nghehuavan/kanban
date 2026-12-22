@@ -56,15 +56,13 @@ They are stored in the database with the task, not in the project folder. Coding
 
 | Item | What it is |
 | --- | --- |
-| Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added in **Skills** or in the project form |
-| AI Agents | CLI, model, effort, command, extra arguments and permissions |
-| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Skills**: the skills of each step. |
-| Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project. The skills are the same as in the project settings |
+| Skills | Guidelines you write, as Markdown. One text for the project (every step receives it) and one for each step. Nothing is built in, and an empty text sends nothing |
+| AI Agents | CLI, model, effort, command, extra arguments, permissions and token saving |
+| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Skills**: the skills for every step. |
+| Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project. |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
-A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them.
-
-Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills.
+Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills of the step > skills of the project.
 
 ## Project knowledge
 
@@ -101,34 +99,35 @@ Agents run without a terminal, so the CLI cannot ask you for permission, and a r
 
 Everything is in `data/`: `kanban.db` (SQLite) and `uploads/`. To move to another machine, stop the server and copy the folder.
 
-## Built-in skills
+## Saving tokens
 
-`server/skills/<group>/<name>.md`; the first line (`# Name`) is the name. Add a file and restart to add a skill. Unedited skills always use the file.
+- **Save tokens** on a Claude agent is on by default. The CLI then starts without the MCP servers and skills installed on your computer. On a computer with many of them, one start went from about 32,000 to 18,400 tokens. Turn it off for an agent that needs them, e.g. to read Figma, or add only the server you need with `--mcp-config` in the extra arguments.
+- Plugin hooks still run and may add text, because a hook can also be a protection. Turn off plugins you do not need in the CLI itself.
+- Put a skill in the step that needs it. The text of the project is sent four times per task. Both forms show a rough token count.
+- Apply only the knowledge documents that the steps really need, and choose a smaller model or effort for the simple steps.
 
 ## Structure
 
 ```
 server/index.js      REST API, WebSocket, start and stop
-server/db.js         SQLite schema, first data, built-in skills
-server/settings.js   AI agents, skills and projects
+server/db.js         SQLite schema and first data
+server/settings.js   AI agents and projects
 server/knowledge.js  Project knowledge: runs the agent that studies a project, stores drafts and applied documents
 server/tasks.js      Tasks: runs steps, stores their documents; emits "finished" after each run
 server/workflow.js   Pure rules: allowed actions, step rules, prompts, how a run ended
 server/runner.js     Starts the CLIs and parses their output
 server/agent-check.js  Finds the working CLIs and chooses the default agent
 server/files.js      Folder picker, @ suggestions, uploads
-server/skills/       Built-in skills
 public/              Plain HTML, CSS and JS modules (no build step)
   js/ui.js           Icons, DOM helpers, API calls, dialogs
   js/store.js        Data of the page, task states and actions
   js/board.js        Columns and cards
   js/task.js         Task panel: documents, plan editor, run log, message box
-  js/projects.js     Project list and form, skill and folder pickers
+  js/projects.js     Project list and form, step settings, folder picker
   js/knowledge.js    Knowledge dialog of a project
-  js/settings.js     Skills and AI Agents editors
+  js/settings.js     AI Agents editor
   js/agent-check.js  Dialog that checks the agent CLIs
-test/app.test.js     Drives the real server with a fake CLI (no tokens used)
-test/project-rules.test.js  Project rules: storage and place in the prompt
+test/skills.test.js  Skills, order of the prompt and token saving
 ```
 
 **Automatic mode later:** listen to the `finished` event in `server/tasks.js` and call `nextStep`, `returnStep` and `runStep`. They enforce the same rules as the buttons; `runCount` can limit the loop.

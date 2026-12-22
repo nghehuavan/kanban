@@ -54,10 +54,6 @@ crud('/api/agents', settings.listAgents, settings.saveAgent, settings.deleteAgen
 route('post', '/api/agents/check', (id, body) => checkType(body.type));
 route('post', '/api/agents/test', (id, body) => settings.testSettings(body));
 route('post', '/api/agents/:id/check', (id) => checkAgent(id));
-crud('/api/skills', settings.listSkills, settings.saveSkill, settings.deleteSkill);
-route('get', '/api/skill-groups', settings.listGroups);
-route('post', '/api/skill-groups', (id, body) => settings.createGroup(body));
-route('delete', '/api/skill-groups/:id', settings.deleteGroup);
 crud('/api/projects', settings.listProjects, settings.saveProject, (id) => { knowledge.forget(id); tasks.deleteProject(id); });
 route('get', '/api/projects/:id/knowledge', knowledge.getKnowledge);
 route('post', '/api/projects/:id/knowledge/generate', knowledge.generate);

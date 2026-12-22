@@ -1,7 +1,7 @@
 // Starts the page: buttons, keyboard and live updates
 import { S, reloadAll, currentProject } from './js/store.js';
 import { $, api, paintIcons, isModalOpen, isConfirmOpen, answerConfirm, requestCloseModal } from './js/ui.js';
-import { openSkills, openAgents } from './js/settings.js';
+import { openAgents } from './js/settings.js';
 import { openAgentCheck } from './js/agent-check.js';
 import { renderBoard } from './js/board.js';
 import { openProject, selectProject, loadTasks, isPickerOpen, closePicker } from './js/projects.js';
@@ -9,7 +9,6 @@ import { openKnowledge, onKnowledge, syncKnowledge } from './js/knowledge.js';
 import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task.js';
 
 paintIcons();
-$('#btn-skills').onclick = openSkills;
 $('#btn-agents').onclick = openAgents;
 $('#btn-add-project').onclick = () => openProject();
 $('#btn-knowledge').onclick = () => openKnowledge(currentProject());

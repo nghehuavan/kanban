@@ -12,7 +12,7 @@ function splitArgs(str = '') {
 }
 
 /** Build the command line of an AI agent. stdin is the prompt to write to stdin, if any. */
-function buildCommand(agent, { prompt, sessionId }) {
+export function buildCommand(agent, { prompt, sessionId }) {
   const extra = splitArgs(agent.extra_args);
   const args = ['--output-format', 'stream-json', '--add-dir', UPLOAD_DIR];
   if (agent.model) args.push('--model', agent.model);
@@ -20,6 +20,9 @@ function buildCommand(agent, { prompt, sessionId }) {
   if (agent.effort && !extra.some((a) => /^--?effort(=|$)/.test(a))) args.push('--effort', agent.effort);
   if (agent.auto_approve) args.push('--dangerously-skip-permissions');
   if (agent.type === 'claude') {
+    // MCP servers and skills of the user's own setup cost thousands of tokens in every session.
+    // Settings, hooks and permission rules still load, because they may protect files.
+    if (agent.lean) args.push('--strict-mcp-config', '--disable-slash-commands');
     if (sessionId) args.push('--resume', sessionId);
     return { cmd: agent.command, args: ['-p', '--verbose', ...args, ...extra], stdin: prompt };
   }
@@ -122,7 +125,7 @@ export function runCli(agent, { prompt, sessionId, cwd }, hooks) {
   const { cmd, args, stdin } = buildCommand(agent, { prompt, sessionId });
   const failed = (err) => ({
     texts: [], denials: [], asked: false, missing: err.code === 'ENOENT',
-    cliError: { ENOENT: `Command "${cmd}" not found. Check the command in AI Agents.`, E2BIG: 'The prompt is too long for this CLI. Use fewer skills, or a Claude agent.' }[err.code] || err.message,
+    cliError: { ENOENT: `Command "${cmd}" not found. Check the command in AI Agents.`, E2BIG: 'The prompt is too long for this CLI. Shorten the skills, or a Claude agent.' }[err.code] || err.message,
   });
   const env = { ...process.env };
   delete env.CLAUDECODE; // keeps Claude CLI from refusing to run nested
