@@ -6,7 +6,7 @@ A Node.js Kanban board for assigning tasks to AI agent CLIs (Claude CLI, Antigra
 
 ```bash
 npm install
-npm start            # http://127.0.0.1:3210
+npm start            # http://127.0.0.1:6789
 # PORT=4000 npm start          change the port
 # KANBAN_DATA_DIR=/path npm start   change where data is stored
 ```
@@ -16,7 +16,7 @@ Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PA
 ## Features
 
 | Feature | How to use |
-|---|---|
+| --- | --- |
 | AI Agents | Who does the work: name, prompt and skills. **FE Dev** and **BE Dev** are included. Prompt and skills are sent when a conversation starts |
 | AI Brains | What runs the work: CLI (Claude or Antigravity), model, effort (low, medium, high, extra high), command, arguments and permission setting. **claude_default** and **agy_default** are included and use each CLI's own default model and effort. Named automatically: `claude_<model>_<effort>`, `agy_<model>`. An `--effort` in the extra arguments overrides the Effort setting. Antigravity models come from `agy models` |
 | Multiple projects | **Add project**, then browse folders or use Finder (macOS). **Settings** in the project header changes its name, prompt, and the default agent and brain preselected for new tasks, or removes it |
@@ -29,6 +29,7 @@ Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PA
 | Agent status on cards | Spinner (working) · question mark (needs input) · check (finished) · triangle (error) |
 
 Automation:
+
 - Moving a task with no conversation to **In Progress** starts the agent with the task's title and description.
 - The project prompt is sent with every message. By default it tells the agent to write a plan first, then carry it out in the same run.
 - When the agent finishes a task that is in "In Progress", the task moves to **Review**.
@@ -37,6 +38,7 @@ Automation:
 ## Data and moving to another machine
 
 All data lives in `data/`:
+
 - `data/kanban.db`: SQLite (agents, brains, projects, tasks, conversations)
 - `data/uploads/`: attachments
 - `data/kanban.backup-*.db`: automatic copy made before a database upgrade
