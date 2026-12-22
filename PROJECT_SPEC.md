@@ -47,7 +47,7 @@ Ngôn ngữ giao diện là tiếng Anh. Agent được yêu cầu viết theo n
 | Runtime | Node.js >= 22, ES module (`"type": "module"`) |
 | HTTP | `express` ^4.21.2 |
 | Cơ sở dữ liệu | SQLite qua `better-sqlite3` ^12.11.1 (đồng bộ) |
-| Upload | `multer` ^1.4.5-lts.1 |
+| Upload | `multer` ^2.5.0 |
 | Cập nhật trực tiếp | `ws` ^8.18.0 |
 | Giao diện | JavaScript thuần và Bulma 1.0.4 (file `bulma.min.css` đặt trong repo) |
 
