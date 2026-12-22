@@ -7,20 +7,23 @@ import { killRun, runCli } from './runner.js';
 import { getProject } from './settings.js';
 import { STEPS, STEP_NAMES, STEP_RULES, section } from './workflow.js';
 
-/** steps: which steps receive a new document, until the user changes it (rules and skills name their own). optional: a project may need none */
+/** steps: which steps receive a new document, until the user changes it (rules and skills name their own). role: who writes it (rules and skills: see STEP_AUTHORS). optional: a project may need none */
 const KINDS = {
   business: {
     name: 'Business', steps: ['plan', 'review', 'test'],
+    role: 'a senior business analyst. Work out what the system does for its users from its screens, validations, states, permissions and messages.',
     about: 'what the system does for its users. Leave out technical details.',
     outline: ['Purpose and users', 'Terms: the words of this domain and what they are called in the code', 'Main flows', 'Business rules: conditions, limits, states, permissions', 'Needs confirmation'],
   },
   architecture: {
     name: 'Architecture', steps: ['plan', 'coding', 'review'],
+    role: 'a senior software architect. Follow a few real requests or actions through the code to find its structure, data flow and boundaries.',
     about: 'how the system is built and where new code belongs.',
     outline: ['Stack: languages, frameworks and versions', 'Structure: the main folders and what belongs in each', 'Flow: how a typical request or action passes through the code', 'Data and integrations', 'Boundaries: what must not depend on what', 'Needs confirmation'],
   },
   coding_style: {
     name: 'Coding style', steps: ['coding', 'review'],
+    role: 'the lead developer of this project. Compare several files of the same kind, and keep the conventions they share.',
     about: 'the conventions the code really follows. Leave out general advice that fits any project.',
     outline: ['Naming and file layout', 'Patterns to follow: each with a file that is a good example', 'Errors, validation and logging', 'Tests', 'Commands: format, lint, test, build', 'Needs confirmation'],
   },
@@ -34,6 +37,13 @@ const KINDS = {
     about: 'one guide for each kind of work that comes back often in this project. Consider every step asked for: e.g. what to look into before planning a change, adding an API endpoint, what to check in a review, how to write and run a test. At most 8 in all, only where this project has its own way of doing it.',
     outline: ['When to use', 'Steps: in order, with the files to change and one to copy from', 'Checks'],
   },
+};
+/** Who writes the rules and skills of each step, and what to look for in the existing code */
+const STEP_AUTHORS = {
+  plan: 'a senior software architect who plans the changes in this project. Look at what a typical change touches: layers, data, interfaces, permissions, configuration and tests.',
+  coding: 'a senior software developer who builds the features of this project. For each kind of work that comes back often, find the best existing example and how its files fit together.',
+  review: 'a senior code reviewer of this project. Look for what the code does everywhere and a change could easily miss: permissions, validation, transactions, error handling and shared code.',
+  test: 'a senior test engineer of this project. Look at how tests are written and run, which test data and fakes exist, and which behavior has no tests.',
 };
 const LOG_LIMIT = 100;
 /** Claude cannot write files or run commands with only these tools. Antigravity has no such option, so there it is only an instruction. */
@@ -53,8 +63,12 @@ export function buildKnowledgePrompt({ project, kinds, targets, notes, current, 
     const attributes = kind === 'skill' ? ' name="Short name of the work" steps="coding,review"' : '';
     return `<knowledge_document kind="${kind}"${attributes}>\n${KINDS[kind].outline.map((line) => `## ${line.replace(/: (.*)/, '\n($1)')}`).join('\n')}\n</knowledge_document>`;
   };
+  const authored = STEPS.filter((step) => ['rules', 'skill'].some((kind) => kinds.includes(kind) && targets[kind].includes(step)));
   return [
-    section('role', `You are a senior software architect. Study the project "${project.name}" in the current folder and document it for the AI agents that will plan, write, review and test changes in it.`),
+    section('role', `Study the project "${project.name}" in the current folder and document it for the AI agents that will plan, write, review and test changes in it. Take the role that belongs to what you write:`,
+      ...kinds.filter((kind) => KINDS[kind].role).map((kind) => `- ${KINDS[kind].name}: you are ${KINDS[kind].role}`),
+      ...authored.map((step) => `- Rules and skills of the ${STEP_NAMES[step]} step: you are ${STEP_AUTHORS[step]}`),
+      authored.length && 'For rules and skills, turn the way the existing code already works into instructions that the agent of that step can follow.'),
     section('rules',
       '- Only read. Do not change any file.',
       '- Never open .env files, keys, credentials, logs, database dumps or production data. Never copy secrets or personal data into a document.',

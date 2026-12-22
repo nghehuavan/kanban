@@ -49,7 +49,7 @@ export function openKnowledge(project) {
     const agentId = project.steps[key === 'project' ? 'plan' : key].agent_id;
     const agent = el('select', {}, S.agents.map((a) => el('option', { value: a.id, selected: a.id === agentId }, a.name)));
     const notes = el('textarea', { rows: 3, placeholder: NOTES[key] });
-    const research = el('button', { class: 'button is-link is-small', type: 'button', onclick: () => withLoading(research, () => generate(key)).catch(() => {}).finally(renderRun) }, icon('sparkles'), el('span', {}, `Research ${partName(key)}`));
+    const research = el('button', { class: 'button is-link is-small', type: 'button', onclick: () => withLoading(research, () => generate(key)).catch(() => {}).finally(renderRun) }, icon('sparkles'), el('span', {}, 'Research'));
     const node = el('div', { class: 'form-stack' },
       el('div', { class: 'knowledge-kinds', role: 'group', 'aria-label': 'What to research' }, choices.map(({ kind, box }) => el('label', { class: 'knowledge-kind' }, box, el('span', {}, el('b', {}, KINDS[kind].name), el('span', { class: 'muted' }, KINDS[kind].help))))),
       field('AI agent', agent),

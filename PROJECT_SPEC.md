@@ -258,13 +258,15 @@ Mỗi bước của task dùng agent của project, trừ khi người dùng ch�
 
 Agent đọc thư mục project và viết năm loại tài liệu: `business`, `architecture`, `coding_style` (mỗi loại một tài liệu), `rules` (tối đa một tài liệu cho mỗi bước) và `skill` (tối đa khoảng 8, cho mọi bước). Tài liệu chỉ thuộc một project, lưu trong DB, không ghi vào thư mục mã nguồn.
 
-| Loại | Bước nhận mặc định |
-| --- | --- |
-| `business` | Plan, Review, Test |
-| `architecture` | Plan, Coding, Review |
-| `coding_style` | Coding, Review |
-| `rules` | Đúng bước của nó |
-| `skill` | Do agent đề xuất; không có thì mọi bước đã chọn |
+| Loại | Vai của agent khi viết | Bước nhận mặc định |
+| --- | --- | --- |
+| `business` | Business analyst | Plan, Review, Test |
+| `architecture` | Software architect | Plan, Coding, Review |
+| `coding_style` | Lead developer | Coding, Review |
+| `rules` | Theo bước | Đúng bước của nó |
+| `skill` | Theo bước | Do agent đề xuất; không có thì mọi bước đã chọn |
+
+Vai theo bước (`STEP_AUTHORS`): Plan là software architect, Coding là software developer, Review là code reviewer, Test là test engineer. Mỗi vai kèm điều cần tìm trong mã nguồn hiện có. Prompt chỉ gửi vai của những phần được chọn; một lượt chạy nhiều phần thì gửi nhiều vai.
 
 - Kết quả nằm ở `draft`. Người dùng sửa rồi bấm **Apply** thì mới chép sang `content`. Prompt của bước chỉ dùng `content`.
 - Tạo lại gửi kèm bản hiện có của phần được chọn (bản nháp nếu có) để cập nhật; Business, Architecture, Coding style không được chọn và tên các skill của bước khác được gửi làm nền. Kết quả giống bản đang dùng thì không tạo nháp mà ghi `Still up to date`. Không đổi `content` và `steps`. Skill được đề xuất mà chưa từng áp dụng bị thay bằng đề xuất mới.
@@ -577,7 +579,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Bảng chọn skill** trong form project: mỗi skill một dòng, bốn cột rộng bằng nhau `Plan`, `Coding`, `Review`, `Test`. Mỗi dòng và mỗi cột có đường kẻ ngăn cách. Có tìm kiếm, lọc theo nhóm hoặc `Selected`; nhóm thu gọn hiện `đã chọn/tổng`, nhóm có skill đã chọn mở sẵn. Nút **Custom skill** tạo rồi chọn ngay: skill thuộc nhóm trùng tên bước chỉ vào bước đó, skill khác vào cả bốn bước.
 
-**Hộp thoại Knowledge** mở bằng nút có icon và chữ `Knowledge`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung, agent (mặc định là agent của bước), ghi chú, nút **Research <phần>**, tiến trình và danh sách tài liệu riêng. Tab hiện số tài liệu, và icon quay khi phần đó đang chạy; mỗi tài liệu sửa được, chọn được bước nhận, và bản nháp có nút xóa ngay trên dòng tên (bản đang dùng, nếu có, được giữ). Chân hộp thoại có **Clean <phần> drafts** và **Apply <phần> (n)**, chỉ tác động lên tab đang mở và luôn hỏi lại. Không có nút cho tất cả các phần. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
+**Hộp thoại Knowledge** mở bằng nút có icon và chữ `Knowledge`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung, agent (mặc định là agent của bước), ghi chú, nút **Research**, tiến trình và danh sách tài liệu riêng. Tab hiện số tài liệu, và icon quay khi phần đó đang chạy; mỗi tài liệu sửa được, chọn được bước nhận, và bản nháp có nút xóa ngay trên dòng tên (bản đang dùng, nếu có, được giữ). Chân hộp thoại có **Clean <phần> drafts** và **Apply <phần> (n)**, chỉ tác động lên tab đang mở và luôn hỏi lại. Không có nút cho tất cả các phần. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
 
 **Form project** có hai tab, dùng chung một nút Save. Tab **Skills** chứa bảng chọn skill. Tab **General**: thư mục và nút Choose, tên, bốn ô chọn agent, prompt, rule.
 
