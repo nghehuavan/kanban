@@ -1,7 +1,23 @@
-// Labels and requests for what a task can do. The server decides which actions are available.
-import { S, STEP_NAMES } from './state.js';
+// What the page knows, and the requests for what a task can do. The server decides which actions are available.
 import { api, askConfirm } from './ui.js';
 
+export const STEPS = ['plan', 'coding', 'review', 'test'];
+export const STEP_NAMES = { plan: 'Plan', coding: 'Coding', review: 'Review', test: 'Test', done: 'Done' };
+
+export const S = { groups: [], skills: [], agents: [], projects: [], projectId: null, tasks: new Map(), home: '' };
+const URLS = { groups: '/api/skill-groups', skills: '/api/skills', agents: '/api/agents', projects: '/api/projects' };
+
+export async function reload(...keys) {
+  const lists = await Promise.all(keys.map((k) => api('GET', URLS[k])));
+  keys.forEach((k, i) => { S[k] = lists[i]; });
+}
+export const reloadAll = () => reload(...Object.keys(URLS));
+export const currentProject = () => S.projects.find((p) => p.id === S.projectId);
+/** Steps of a project whose settings { agent_id, skill_ids } pass the test */
+export const stepsWith = (project, test) => STEPS.filter((s) => test(project.steps[s]));
+export const byId = (list, id) => list.find((x) => x.id === id);
+
+// ---- Task states and actions ----
 /** How the current state of a step is shown */
 export function stateOf(row) {
   if (row.state === 'done') {

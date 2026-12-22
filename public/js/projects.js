@@ -1,17 +1,16 @@
-// Project list, and the dialog to add or change a project
-import { S, STEPS, STEP_NAMES, reload, currentProject, byId } from './state.js';
-import { $, el, icon, api, field, withLoading, toast, openModal, closeModal, askConfirm, cancelButton } from './ui.js';
-import { chooseFolder } from './folder-picker.js';
-import { skillPicker, defaultSkillIds } from './skill-picker.js';
+// Projects: the list, the form, and the skill and folder pickers the form uses
+import { S, STEPS, STEP_NAMES, reload, currentProject, byId } from './store.js';
+import { $, el, icon, api, field, requiredField, withLoading, toast, fold, openModal, closeModal, askConfirm, cancelButton } from './ui.js';
+import { groupOptions, groupIcon } from './settings.js';
 import { renderBoard } from './board.js';
-import { closeTask, syncTask } from './task-panel.js';
+import { closeTask, syncTask } from './task.js';
 
 function renderProjects() {
   $('#project-list').replaceChildren(...S.projects.map((p) => el('li', {},
     el('button', { class: p.id === S.projectId ? 'is-active' : '', title: p.path, onclick: () => selectProject(p.id) }, icon('folder'), el('span', {}, p.name)))));
 }
 export async function selectProject(id) {
-  if (id !== S.projectId) closeTask();
+  if (id !== S.projectId && !await closeTask()) return; // the user keeps editing the plan
   S.projectId = id;
   const p = currentProject();
   if (p) localStorage.setItem('projectId', id);
@@ -35,7 +34,7 @@ export async function loadTasks() {
 
 /** The same form adds a project (no argument) or changes one */
 export function openProject(project) {
-  const p = project || { name: '', path: '', prompt: '', steps: Object.fromEntries(STEPS.map((s) => [s, { brain_id: S.brains[0]?.id, skill_ids: defaultSkillIds(s) }])) };
+  const p = project || { name: '', path: '', prompt: '', steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: S.agents[0]?.id, skill_ids: defaultSkillIds(s) }])) };
   const folder = el('input', { id: 'project-dir', class: 'input', value: p.path, placeholder: 'Full path of the folder' });
   const choose = el('button', { class: 'button', type: 'button', onclick: async () => {
     const dir = await chooseFolder(folder.value.trim());
@@ -43,9 +42,9 @@ export function openProject(project) {
     choose.focus();
   } }, 'Choose');
   const name = el('input', { value: p.name, placeholder: 'Defaults to folder name' });
-  const brains = Object.fromEntries(STEPS.map((step) => [step, el('select', {},
-    S.brains.length ? [] : el('option', { value: '' }, 'Add a brain in AI Brains first'),
-    S.brains.map((b) => el('option', { value: b.id, selected: b.id === p.steps[step].brain_id }, b.name)))]));
+  const agents = Object.fromEntries(STEPS.map((step) => [step, el('select', {},
+    S.agents.length ? [] : el('option', { value: '' }, 'Add one in AI Agents first'),
+    S.agents.map((a) => el('option', { value: a.id, selected: a.id === p.steps[step].agent_id }, a.name)))]));
   const prompt = el('textarea', { rows: 5, placeholder: 'Rules every step must follow in this project…' }, p.prompt);
   const skillsOf = (steps) => Object.fromEntries(STEPS.map((step) => [step, steps[step].skill_ids]));
   const skills = skillPicker(skillsOf(p.steps), { help: 'Choose the steps that receive each skill. The fixed rules of a step win over its skills.' });
@@ -54,12 +53,12 @@ export function openProject(project) {
   const copy = el('select', { onchange: () => {
     const from = byId(S.projects, Number(copy.value));
     if (!from) return;
-    for (const step of STEPS) brains[step].value = from.steps[step].brain_id;
+    for (const step of STEPS) agents[step].value = from.steps[step].agent_id;
     skills.set(skillsOf(from.steps));
   } }, el('option', { value: '' }, 'Choose a project…'), others.map((x) => el('option', { value: x.id }, x.name)));
   const body = () => ({
     path: folder.value.trim(), name: name.value.trim(), prompt: prompt.value.trim(),
-    steps: Object.fromEntries(STEPS.map((step) => [step, { brain_id: Number(brains[step].value) || null, skill_ids: skills.ids(step) }])),
+    steps: Object.fromEntries(STEPS.map((step) => [step, { agent_id: Number(agents[step].value) || null, skill_ids: skills.ids(step) }])),
   });
   const save = el('button', { class: 'button is-link', type: 'submit', form: 'project-form' }, project ? 'Save' : 'Add project');
   const form = el('form', { id: 'project-form', class: 'form-stack', novalidate: true, onsubmit: (e) => {
@@ -71,15 +70,15 @@ export function openProject(project) {
       if (form.isConnected) closeModal();
       toast(project ? 'Project saved' : 'Project added', 'is-success');
       await selectProject(saved.id);
-      syncTask(); // an open task shows the brain of its project
+      syncTask(); // an open task shows the agent of its project
     }).catch(() => {}); // api() already showed the reason
   } },
     el('div', { class: 'field' }, el('label', { class: 'label', for: 'project-dir' }, 'Project folder'), el('div', { class: 'path-row' }, folder, choose)),
     field('Project name', name),
-    others.length ? field('Copy brains and skills from', copy) : null,
-    el('fieldset', { class: 'step-brains' }, el('legend', { class: 'label' }, 'Brain of each step'),
-      el('div', { class: 'form-grid' }, STEPS.map((s) => field(STEP_NAMES[s], brains[s]))),
-      el('p', { class: 'help' }, 'A task can use another brain for one of its steps.')),
+    others.length ? field('Copy agents and skills from', copy) : null,
+    el('fieldset', { class: 'step-agents' }, el('legend', { class: 'label' }, 'AI agent of each step'),
+      el('div', { class: 'form-grid' }, STEPS.map((s) => field(STEP_NAMES[s], agents[s]))),
+      el('p', { class: 'help' }, 'A task can use another agent for one of its steps.')),
     skills.node,
     field('Project prompt', prompt, { extra: el('p', { class: 'help' }, 'Sent to every step in this project. Leave empty to send nothing.') }));
   const initial = JSON.stringify(body());
@@ -92,6 +91,172 @@ async function removeProject(project) {
   if (!await askConfirm(`Remove "${project.name}" and all its tasks from the board? The folder on disk is not deleted.`, 'Remove')) return;
   await api('DELETE', `/api/projects/${project.id}`);
   closeModal();
+  closeTask(true);
   await reload('projects');
   await selectProject(null);
 }
+
+// ---------- Skill picker: one row per skill, one checkbox per step ----------
+/** The group with the name of a step holds the skills every project normally wants there */
+const stepOfGroup = (groupId) => STEPS.find((step) => S.groups.some((g) => g.id === groupId && g.is_default && g.name.toLowerCase() === step));
+const defaultSkillIds = (step) => S.skills.filter((s) => stepOfGroup(s.group_id) === step).map((s) => s.id);
+
+/** selected: { plan: [skill ids], coding: … } */
+function skillPicker(selected, { help }) {
+  let chosen; // step -> Set of skill ids
+  let opened; // groups shown open; those with a selected skill start open
+  function load(ids) {
+    chosen = Object.fromEntries(STEPS.map((step) => [step, new Set(ids[step])]));
+    opened = new Set(S.skills.filter((s) => isChosen(s.id)).map((s) => s.group_id));
+  }
+  const isChosen = (id) => STEPS.some((step) => chosen[step].has(id));
+  const total = () => S.skills.filter((s) => isChosen(s.id)).length;
+  load(selected);
+  const search = el('input', { class: 'input is-small', type: 'search', placeholder: 'Search skills', 'aria-label': 'Search skills' });
+  const filter = el('select', { 'aria-label': 'Filter by group' });
+  const count = el('span', { class: 'muted' });
+  const list = el('div', { class: 'skill-list' });
+  const creator = el('div', { class: 'skill-new hidden' });
+  const node = el('div', { class: 'skill-picker' });
+  const changed = () => node.dispatchEvent(new Event('input', { bubbles: true }));
+
+  function renderFilter() {
+    const value = filter.value;
+    filter.replaceChildren(el('option', { value: '' }, 'All groups'), el('option', { value: 'chosen' }, 'Selected'), ...groupOptions());
+    filter.value = value;
+  }
+  function render() {
+    count.textContent = `${total()} selected`;
+    const q = search.value.trim().toLowerCase();
+    const shown = S.skills.filter((s) => s.name.toLowerCase().includes(q)
+      && (!filter.value || (filter.value === 'chosen' ? isChosen(s.id) : s.group_id === Number(filter.value))));
+    const filtering = !!(q || filter.value);
+    const groups = S.groups.filter((g) => shown.some((s) => s.group_id === g.id));
+    list.replaceChildren(...(groups.length ? [header()] : []), ...(groups.length
+      ? groups.map((g) => groupNode(g, shown.filter((s) => s.group_id === g.id), filtering))
+      : [el('p', { class: 'muted' }, 'No matching skills')]));
+  }
+  function groupNode(g, skills, filtering) {
+    const all = S.skills.filter((s) => s.group_id === g.id);
+    const countText = () => `${all.filter((s) => isChosen(s.id)).length}/${all.length}`;
+    const group = fold({
+      name: g.name, iconName: groupIcon(g), count: countText(), open: filtering || opened.has(g.id),
+      // Groups are forced open while filtering, so only remember toggles of the full list
+      onToggle: (open) => { if (!filtering) open ? opened.add(g.id) : opened.delete(g.id); },
+    }, skills.map((s) => row(s, () => group.setCount(countText()))));
+    return group.node;
+  }
+  const header = () => el('div', { class: 'skill-row skill-head', 'aria-hidden': 'true' }, el('span'), ['All', ...STEPS.map((step) => STEP_NAMES[step])].map((name) => el('span', {}, name)));
+  function row(s, onChange) {
+    const box = (label, onchange) => el('input', { type: 'checkbox', 'aria-label': `${s.name}: ${label}`, onchange });
+    const all = box('all steps', () => update(STEPS, all.checked));
+    const boxes = STEPS.map((step, i) => box(STEP_NAMES[step], () => update([step], boxes[i].checked)));
+    function update(steps, on) {
+      for (const step of steps) on ? chosen[step].add(s.id) : chosen[step].delete(s.id);
+      show();
+      count.textContent = `${total()} selected`;
+      onChange();
+    }
+    function show() {
+      STEPS.forEach((step, i) => { boxes[i].checked = chosen[step].has(s.id); });
+      all.checked = boxes.every((b) => b.checked);
+      all.indeterminate = !all.checked && boxes.some((b) => b.checked);
+    }
+    show();
+    return el('div', { class: 'skill-row' },
+      el('span', { class: 'skill-name', title: s.content.slice(0, 400) }, s.name, s.is_default ? null : el('span', { class: 'tag is-custom' }, 'Custom')),
+      [all, ...boxes].map((b) => el('label', {}, b)));
+  }
+  function openCreator() {
+    const name = el('input', { placeholder: 'e.g. Company API rules' });
+    const group = el('select', {}, groupOptions(Number(filter.value) || S.groups[0].id));
+    const content = el('textarea', { rows: 6, placeholder: 'Rules to follow…' });
+    const nameField = requiredField('Skill name', name, 'Name is required');
+    const save = el('button', { class: 'button is-small is-link', type: 'button', onclick: () => {
+      if (!nameField.validate()) return;
+      withLoading(save, async () => {
+        const skill = await api('POST', '/api/skills', { name: name.value, group_id: Number(group.value), content: content.value });
+        await reload('skills');
+        // A skill of a step group goes to that step, any other to all steps
+        const only = stepOfGroup(skill.group_id);
+        for (const step of only ? [only] : STEPS) chosen[step].add(skill.id);
+        opened.add(skill.group_id);
+        closeCreator();
+        search.value = ''; filter.value = '';
+        render(); changed();
+        toast(`Skill created and selected for ${only ? STEP_NAMES[only] : 'all steps'}`, 'is-success');
+      });
+    } }, 'Create and select');
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); save.click(); } });
+    creator.replaceChildren(el('div', { class: 'form-grid' }, nameField.node, field('Group', group)), field('Content', content),
+      el('div', { class: 'buttons is-right' }, el('button', { class: 'button is-small', type: 'button', onclick: closeCreator }, 'Cancel'), save));
+    creator.classList.remove('hidden');
+    name.focus();
+  }
+  function closeCreator() { creator.classList.add('hidden'); creator.replaceChildren(); }
+
+  const bar = el('div', { class: 'skill-bar' }, search, el('div', { class: 'select is-small' }, filter),
+    el('button', { class: 'button is-small', type: 'button', onclick: openCreator }, icon('plus'), el('span', {}, 'Custom skill')));
+  // Searching and writing a new skill are not edits of the surrounding form
+  for (const part of [bar, creator]) part.addEventListener('input', (e) => e.stopPropagation());
+  search.addEventListener('input', render);
+  search.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  filter.addEventListener('input', render);
+  renderFilter(); render();
+  node.append(el('div', { class: 'skill-title' }, el('span', { class: 'label' }, 'Skills'), count),
+    help ? el('p', { class: 'help' }, help) : '', bar, creator, list);
+  return {
+    node,
+    ids: (step) => [...chosen[step]].sort((a, b) => a - b),
+    set: (ids) => { load(ids); render(); },
+  };
+}
+
+// ---------- Folder picker: resolves to the chosen path, or null when cancelled ----------
+const P = { done: null, current: null, seq: 0 };
+async function browseFolder(dir) {
+  const seq = ++P.seq;
+  const hidden = $('#picker-hidden').checked ? '&hidden=1' : '';
+  const r = await api('GET', `/api/fs/list?path=${encodeURIComponent(dir)}${hidden}`);
+  if (seq !== P.seq) return; // a newer request or a closed picker wins
+  P.current = r;
+  $('#picker-path').textContent = r.path;
+  $('#picker-up').disabled = !r.parent;
+  $('#picker-ok').disabled = false;
+  $('#picker-drive-box').classList.toggle('hidden', !r.drives.length);
+  $('#picker-drive').replaceChildren(...r.drives.map((d) => el('option', { value: d, selected: r.path.toUpperCase().startsWith(d) }, d)));
+  $('#picker-filter').value = '';
+  renderFolders();
+  $('#picker-list').scrollTop = 0;
+}
+function renderFolders() {
+  const q = $('#picker-filter').value.trim().toLowerCase();
+  const dirs = P.current.dirs.filter((d) => d.name.toLowerCase().includes(q));
+  $('#picker-list').replaceChildren(...(dirs.length
+    ? dirs.map((d) => el('button', { type: 'button', title: d.path, onclick: () => browseFolder(d.path) }, icon('folder'), el('span', {}, d.name)))
+    : [el('p', { class: 'muted' }, q ? 'No matching folders' : 'No subfolders')]));
+}
+function chooseFolder(start) {
+  P.current = null;
+  $('#picker-ok').disabled = true;
+  $('#picker-path').textContent = ''; $('#picker-list').replaceChildren(); $('#picker-filter').value = '';
+  $('#picker').classList.add('is-active');
+  $('#picker-filter').focus();
+  browseFolder(start || S.home).catch(() => browseFolder(S.home)); // a mistyped path falls back to home
+  return new Promise((resolve) => { P.done = resolve; });
+}
+export function closePicker(result) {
+  P.seq++;
+  $('#picker').classList.remove('is-active');
+  P.done?.(result); P.done = null;
+}
+$('#picker').addEventListener('click', (e) => {
+  const action = e.target.closest('[data-picker]')?.dataset.picker;
+  if (action) closePicker(action === 'ok' ? P.current.path : null);
+});
+$('#picker-home').onclick = () => browseFolder(S.home);
+$('#picker-up').onclick = () => browseFolder(P.current.parent);
+$('#picker-drive').onchange = (e) => browseFolder(e.target.value);
+$('#picker-hidden').onchange = () => browseFolder(P.current?.path || S.home);
+$('#picker-filter').oninput = () => { if (P.current) renderFolders(); };
+export const isPickerOpen = () => !!P.done;

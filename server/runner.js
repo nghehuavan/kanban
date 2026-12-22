@@ -11,20 +11,20 @@ function splitArgs(str = '') {
   return out;
 }
 
-/** Build the command line of a brain. stdin is the prompt to write to stdin, if any. */
-function buildCommand(brain, { prompt, sessionId }) {
-  const extra = splitArgs(brain.extra_args);
+/** Build the command line of an AI agent. stdin is the prompt to write to stdin, if any. */
+function buildCommand(agent, { prompt, sessionId }) {
+  const extra = splitArgs(agent.extra_args);
   const args = ['--output-format', 'stream-json', '--add-dir', UPLOAD_DIR];
-  if (brain.model) args.push('--model', brain.model);
-  // An --effort typed in the extra arguments wins over the brain's setting
-  if (brain.effort && !extra.some((a) => /^--?effort(=|$)/.test(a))) args.push('--effort', brain.effort);
-  if (brain.auto_approve) args.push('--dangerously-skip-permissions');
-  if (brain.type === 'claude') {
+  if (agent.model) args.push('--model', agent.model);
+  // An --effort typed in the extra arguments wins over the agent's setting
+  if (agent.effort && !extra.some((a) => /^--?effort(=|$)/.test(a))) args.push('--effort', agent.effort);
+  if (agent.auto_approve) args.push('--dangerously-skip-permissions');
+  if (agent.type === 'claude') {
     if (sessionId) args.push('--resume', sessionId);
-    return { cmd: brain.command, args: ['-p', '--verbose', ...args, ...extra], stdin: prompt };
+    return { cmd: agent.command, args: ['-p', '--verbose', ...args, ...extra], stdin: prompt };
   }
   if (sessionId) args.push('--conversation', sessionId);
-  return { cmd: brain.command, args: [...args, ...extra, '-p', prompt.startsWith('-') ? ` ${prompt}` : prompt] };
+  return { cmd: agent.command, args: [...args, ...extra, '-p', prompt.startsWith('-') ? ` ${prompt}` : prompt] };
 }
 
 /** Kill the CLI and everything it started */
@@ -103,11 +103,11 @@ const PARSERS = {
  * done resolves to { cliError, texts, denials, asked }.
  * hooks: onSession(id), onText(content), onTool(description), onDelta(key, text)
  */
-export function runCli(brain, { prompt, sessionId, cwd }, hooks) {
-  const { cmd, args, stdin } = buildCommand(brain, { prompt, sessionId });
+export function runCli(agent, { prompt, sessionId, cwd }, hooks) {
+  const { cmd, args, stdin } = buildCommand(agent, { prompt, sessionId });
   const failed = (err) => ({
     texts: [], denials: [], asked: false,
-    cliError: { ENOENT: `Command "${cmd}" not found. Check the command in AI Brains.`, E2BIG: 'The prompt is too long for this CLI. Use fewer skills, or a Claude brain.' }[err.code] || err.message,
+    cliError: { ENOENT: `Command "${cmd}" not found. Check the command in AI Agents.`, E2BIG: 'The prompt is too long for this CLI. Use fewer skills, or a Claude agent.' }[err.code] || err.message,
   });
   const env = { ...process.env };
   delete env.CLAUDECODE; // keeps Claude CLI from refusing to run nested
@@ -149,7 +149,7 @@ export function runCli(brain, { prompt, sessionId, cwd }, hooks) {
     ask: () => { asked = true; },
     result: ({ error, text, denials }) => { result = { error: String(error), text: typeof text === 'string' ? text.trim() : '', denials }; },
   };
-  const parse = PARSERS[brain.type](ev);
+  const parse = PARSERS[agent.type](ev);
   const handleLine = (line) => {
     const l = line.trim();
     if (!l) return;

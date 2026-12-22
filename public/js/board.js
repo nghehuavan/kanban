@@ -1,8 +1,7 @@
 // The five columns. Cards move between columns only with the buttons; dragging sorts one column.
-import { S, STEP_NAMES, currentProject, byId } from './state.js';
+import { S, STEP_NAMES, currentProject, byId, mainAction, stateOf } from './store.js';
 import { $, el, icon, api, field, autoGrow, withLoading, openModal, closeModal, requiredField, cancelButton } from './ui.js';
-import { mainAction, stateOf } from './actions.js';
-import { openTask } from './task-panel.js';
+import { openTask } from './task.js';
 
 const COLUMNS = [
   { step: 'plan', icon: 'list', color: '#5b9dff' },
@@ -26,7 +25,7 @@ function renderColumn({ step, icon: name, color }, project) {
   const column = el('div', { class: 'kanban-col' },
     el('div', { class: 'col-head' }, icon(name), STEP_NAMES[step], el('span', { class: 'tag is-rounded' }, tasks.length),
       step === 'plan' ? el('button', { class: 'button is-small is-quiet add', onclick: newTask }, icon('plus'), el('span', {}, 'Add task')) : null),
-    el('div', { class: 'col-brain muted' }, byId(S.brains, project.steps[step]?.brain_id)?.name ?? ''),
+    el('div', { class: 'col-agent muted' }, byId(S.agents, project.steps[step]?.agent_id)?.name ?? ''),
     cards);
   column.style.setProperty('--col-color', color);
   column.addEventListener('dragover', (e) => { if (dragged?.step !== step) return; e.preventDefault(); placeMarker(cards, e.clientY); });
@@ -44,7 +43,7 @@ function renderCard(t) {
   const card = el('div', { class: `card is-${t.step === 'done' ? 'idle' : state.key}`, draggable: 'true', tabindex: '0', 'data-id': t.id, onclick: () => openTask(t.id),
     onkeydown: (e) => { if (e.key === 'Enter' && e.target === card) openTask(t.id); } },
     el('div', { class: 'card-line' }, el('span', { class: 'name' }, t.title), el('span', { class: 'muted' }, `#${t.id}`)),
-    t.brain_id ? el('div', { class: 'muted', title: 'Brain chosen for this task' }, byId(S.brains, t.brain_id)?.name ?? '') : null,
+    t.agent_id ? el('div', { class: 'muted', title: 'AI agent chosen for this task' }, byId(S.agents, t.agent_id)?.name ?? '') : null,
     t.step === 'done' ? null : el('div', { class: 'card-foot' },
       el('span', { class: `state c-${state.key}` }, state.icon ? icon(state.icon) : null, state.label), button));
   card.addEventListener('dragstart', (e) => { dragged = t; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.id); });

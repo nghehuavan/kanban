@@ -1,15 +1,14 @@
 // Starts the page: buttons, keyboard and live updates
-import { S, reloadAll, currentProject } from './js/state.js';
+import { S, reloadAll, currentProject } from './js/store.js';
 import { $, api, paintIcons, isModalOpen, isConfirmOpen, answerConfirm, requestCloseModal } from './js/ui.js';
-import { isPickerOpen, closePicker } from './js/folder-picker.js';
-import { openSkills, openBrains } from './js/settings.js';
+import { openSkills, openAgents } from './js/settings.js';
 import { renderBoard } from './js/board.js';
-import { openProject, selectProject, loadTasks } from './js/projects.js';
-import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task-panel.js';
+import { openProject, selectProject, loadTasks, isPickerOpen, closePicker } from './js/projects.js';
+import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task.js';
 
 paintIcons();
 $('#btn-skills').onclick = openSkills;
-$('#btn-brains').onclick = openBrains;
+$('#btn-agents').onclick = openAgents;
 $('#btn-add-project').onclick = () => openProject();
 $('#btn-project-settings').onclick = () => openProject(currentProject());
 document.addEventListener('settings-changed', () => { renderBoard(); syncTask(); });

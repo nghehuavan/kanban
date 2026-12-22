@@ -65,7 +65,7 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .col-head .tag { background: none; color: var(--muted); padding: 0 2px; }
 .col-head .add { margin-left: auto; }
 .cards { flex: 1; overflow-y: auto; padding: 4px 8px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 60px; }
-.col-brain { padding: 0 10px 4px; min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.col-agent { padding: 0 10px 4px; min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cards .card { flex-shrink: 0; margin: 0; background: var(--surface-2); border: 1px solid var(--line); border-radius: 5px;
   box-shadow: none; padding: 7px 9px; cursor: grab; }
 .cards .card:hover, .cards .card:focus-visible, .cards .card.is-running { border-color: var(--accent); }
@@ -105,6 +105,7 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 #step-notes { padding: 8px 12px; border: 1px solid var(--warn); border-radius: 5px; color: var(--warn); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #step-result { border: 1px solid var(--line); border-radius: 5px; background: var(--surface-2); padding: 10px 12px; }
 .result-head { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 8px; }
+.doc-editor.textarea { font-family: var(--mono); font-size: 12px; min-height: 240px; background: var(--surface); }
 .result-head .c-stale { font-weight: 400; font-size: 11.5px; }
 .tag.is-pass { background: #4fd18b22; color: #4fd18b; } .tag.is-fail { background: #ff6b7622; color: var(--danger); }
 .md { line-height: 1.55; overflow-wrap: anywhere; }
@@ -150,18 +151,19 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
   display: flex; align-items: center; justify-content: center; pointer-events: none; }
 
 /* Modals, toast */
-#modal .modal-card { width: min(560px, 94vw); max-height: 90vh; border: 1px solid var(--line); border-radius: 6px; }
-#modal .modal-card-head { padding: 10px 16px; box-shadow: none; background: var(--surface); }
-#modal .modal-card-title { font-size: 14px; font-weight: 600; }
+#modal .modal-card { width: min(560px, 94vw); max-height: 90vh; }
+.modal .modal-card { border: 1px solid var(--line); border-radius: 6px; }
+.modal .modal-card-head { padding: 10px 16px; box-shadow: none; background: var(--surface); }
+.modal .modal-card-title { font-size: 14px; font-weight: 600; }
 #modal .modal-card-body { padding: 6px 16px 16px; }
-#modal .modal-card-foot { padding: 10px 16px; justify-content: flex-end; gap: 8px; background: var(--surface); border-top: 1px solid var(--line); }
+.modal .modal-card-foot { padding: 10px 16px; justify-content: flex-end; gap: 8px; background: var(--surface); border-top: 1px solid var(--line); }
 #confirm { z-index: 50; }
 #confirm .modal-content { width: min(360px, 92vw); }
 #confirm .box { padding: 16px; border: 1px solid var(--line); border-radius: 6px; }
 #confirm-text { margin-bottom: 14px; }
 #toast { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 14px; z-index: 60; margin: 0; max-width: 90vw; font-size: 12.5px; }
 
-/* Skills and brains */
+/* Skills and AI agents */
 #modal.is-wide .modal-card { width: min(680px, 94vw); }
 #modal.is-roles .modal-card { width: min(860px, 94vw); }
 #modal.is-roles .modal-card-head { border-bottom: 1px solid var(--line); }
@@ -208,7 +210,7 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .switch:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* Skill picker */
-.step-brains { min-width: 0; padding: 0; border: 0; }
+.step-agents { min-width: 0; padding: 0; border: 0; }
 .skill-picker { min-width: 0; }
 .skill-title { display: flex; align-items: baseline; justify-content: space-between; }
 .skill-title .label { margin: 0; }
@@ -232,11 +234,8 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .path-row { display: flex; gap: 6px; }
 .path-row .input { flex: 1; min-width: 0; }
 #picker { z-index: 45; }
-#picker .modal-card { width: min(520px, 92vw); max-height: 86vh; border: 1px solid var(--line); border-radius: 6px; }
-#picker .modal-card-head { padding: 10px 16px; box-shadow: none; background: var(--surface); }
-#picker .modal-card-title { font-size: 14px; font-weight: 600; }
+#picker .modal-card { width: min(520px, 92vw); max-height: 86vh; }
 #picker .modal-card-body { padding: 6px 16px 12px; }
-#picker .modal-card-foot { padding: 10px 16px; justify-content: flex-end; gap: 8px; background: var(--surface); border-top: 1px solid var(--line); }
 .picker-bar { display: flex; gap: 6px; }
 .picker-bar .input { flex: 1; min-width: 0; height: auto; font-size: 13px; }
 #picker-path { margin-top: 8px; min-height: 18px; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }

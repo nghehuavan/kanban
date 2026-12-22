@@ -1,11 +1,41 @@
-// Folder browsing and file suggestions
+// Files on disk: project folders, @ suggestions and uploads
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { httpError } from './errors.js';
-import { isDirectory } from './catalog.js';
+import { randomUUID } from 'node:crypto';
+import multer from 'multer';
+import { UPLOAD_DIR, httpError } from './db.js';
 
-// @ suggestions skip heavy folders and sensitive files
+export const isDirectory = (p) => {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false; // missing, broken link or no access
+  }
+};
+
+// ---------- Folder picker ----------
+const LIST_ERRORS = { ENOENT: 'Folder does not exist', ENOTDIR: 'This path is not a folder', EACCES: 'No permission to open this folder', EPERM: 'No permission to open this folder' };
+// Windows has no single root folder, so the picker needs the list of drives
+const listDrives = () => (process.platform === 'win32' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `${c}:\\`).filter(isDirectory) : []);
+export function listFolders(target, showHidden) {
+  const dir = path.resolve(target || os.homedir());
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    throw httpError(400, LIST_ERRORS[e.code] ? `${LIST_ERRORS[e.code]}: ${dir}` : e.message);
+  }
+  const dirs = entries
+    .filter((e) => showHidden || !e.name.startsWith('.'))
+    .filter((e) => e.isDirectory() || (e.isSymbolicLink() && isDirectory(path.join(dir, e.name))))
+    .map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const parent = path.dirname(dir);
+  return { path: dir, parent: parent === dir ? null : parent, drives: listDrives(), dirs };
+}
+
+// ---------- @ suggestions: skip heavy folders and sensitive files ----------
 const IGNORE_DIRS = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.next', '.nuxt', '.cache', '.idea', '.vscode', '__pycache__', '.venv', 'venv', 'coverage', 'storage', 'target']);
 const SENSITIVE = /(^\.env)|(\.(pem|key|p12|pfx|jks|keystore|sqlite|sql|dump|bak|log)$)|(credentials|secret)/i;
 const cache = new Map();
@@ -48,23 +78,25 @@ export function suggestFiles(root, query) {
     .slice(0, 20).map(([, f]) => f);
 }
 
-// Windows has no single root folder, so the picker needs the list of drives
-const listDrives = () => (process.platform === 'win32' ? [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((c) => `${c}:\\`).filter(isDirectory) : []);
-/** Subfolders of a folder, for the folder picker */
-export function listFolders(target, showHidden) {
-  const dir = path.resolve(target || os.homedir());
-  let entries;
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch (e) {
-    const reason = { ENOENT: 'Folder does not exist', ENOTDIR: 'This path is not a folder', EACCES: 'No permission to open this folder', EPERM: 'No permission to open this folder' }[e.code];
-    throw httpError(400, reason ? `${reason}: ${dir}` : e.message);
-  }
-  const dirs = entries
-    .filter((e) => showHidden || !e.name.startsWith('.'))
-    .filter((e) => e.isDirectory() || (e.isSymbolicLink() && isDirectory(path.join(dir, e.name))))
-    .map((e) => ({ name: e.name, path: path.join(dir, e.name) }))
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  const parent = path.dirname(dir);
-  return { path: dir, parent: parent === dir ? null : parent, drives: listDrives(), dirs };
-}
+// ---------- Uploads: one folder per task ----------
+const originalName = (file) => Buffer.from(file.originalname, 'latin1').toString('utf8');
+export const receiveUploads = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      const dir = path.join(UPLOAD_DIR, String(Number(req.params.id)));
+      fs.mkdirSync(dir, { recursive: true });
+      cb(null, dir);
+    },
+    filename: (req, file, cb) => cb(null, `${randomUUID().slice(0, 8)}-${originalName(file).replace(/[^\w.-]+/g, '_').slice(-100)}`),
+  }),
+  limits: { fileSize: 50 * 1024 * 1024 },
+}).array('files', 20);
+export const describeUpload = (file) => ({
+  name: originalName(file),
+  path: file.path,
+  url: `/uploads/${path.relative(UPLOAD_DIR, file.path).split(path.sep).map(encodeURIComponent).join('/')}`,
+  isImage: file.mimetype.startsWith('image/'),
+});
+/** Only files inside the upload folder may be attached */
+export const onlyUploads = (list) => (Array.isArray(list) ? list : [])
+  .filter((a) => typeof a?.path === 'string' && path.resolve(a.path).startsWith(UPLOAD_DIR + path.sep));

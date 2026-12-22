@@ -1,8 +1,6 @@
-// Editors for skills and AI brains: item list on the left, form on the right
-import { S, STEP_NAMES, reload, reloadAll, stepsWith } from './state.js';
+// Editors for skills and AI agents: item list on the left, form on the right
+import { S, STEP_NAMES, reload, reloadAll, stepsWith } from './store.js';
 import { $, el, icon, api, field, autoGrow, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter, fold } from './ui.js';
-import { groupOptions, groupIcon } from './skill-picker.js';
-import { brainForm } from './brain-form.js';
 
 /**
  * cfg: { title, noun, key (list in S), url, blank(), form(item) -> { form, focus, label(), sub(), body(), validate(), shown? },
@@ -127,6 +125,14 @@ async function settingsChanged() {
 }
 
 // ---- Skills ----
+export const groupOptions = (selected) => S.groups.map((g) => el('option', { value: g.id, selected: g.id === selected }, g.name));
+
+const GROUP_ICONS = {
+  Plan: 'list', Coding: 'code', Review: 'eye', Test: 'flask',
+  Frontend: 'monitor', Backend: 'server', Database: 'database', Mobile: 'phone',
+};
+export const groupIcon = (group) => (group.is_default && GROUP_ICONS[group.name]) || 'folder';
+
 export const openSkills = () => openEditor({
   title: 'Skills', noun: 'Skill', key: 'skills', url: '/api/skills',
   blank: () => ({ name: '', group_id: S.groups[0].id, content: '' }),
@@ -177,10 +183,120 @@ function skillForm(k) {
   };
 }
 
-// ---- AI brains ----
-export const openBrains = () => openEditor({
-  title: 'AI Brains', noun: 'Brain', key: 'brains', url: '/api/brains',
+// ---- AI agents: Claude or Antigravity with a model, effort and permissions ----
+export const openAgents = () => openEditor({
+  title: 'AI Agents', noun: 'Agent', key: 'agents', url: '/api/agents',
   blank: () => ({ name: '', type: 'claude', command: 'claude', model: 'opus', effort: '', extra_args: '', auto_approve: 0 }),
-  form: brainForm,
-  deleteNote: () => 'Tasks that chose it will use the brain of their project.',
+  form: agentForm,
+  deleteNote: () => 'Tasks that chose it will use the agent of their project.',
 });
+// The default command is also the first part of the automatic name
+const CLI_NAMES = { claude: 'Claude', antigravity: 'Antigravity' };
+const DEFAULT_COMMANDS = { claude: 'claude', antigravity: 'agy' };
+const CUSTOM_MODEL = '__custom__';
+const EFFORTS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high' };
+// Antigravity lists one model per effort (gemini-x-low, gemini-x-high…). Show them as one model:
+// variants maps effort -> full model id. Other models have no variants and use --effort.
+function groupModels(type, models) {
+  const groups = new Map();
+  for (const m of models) {
+    const [, base, effort] = (type === 'antigravity' && m.id.match(/^(.+)-(low|medium|high|xhigh)$/)) || [null, m.id, ''];
+    if (!groups.has(base)) groups.set(base, { id: base, label: m.label.replace(/\s*\([^)]*\)$/, ''), variants: new Map() });
+    groups.get(base).variants.set(effort, m.id);
+  }
+  return [...groups.values()].map((g) => (g.variants.size === 1 && g.variants.has('') ? { ...g, variants: null } : g));
+}
+const modelCache = {};
+function loadModels(type) {
+  modelCache[type] ||= api('GET', `/api/models/${type}`).catch(() => { delete modelCache[type]; return []; });
+  return modelCache[type];
+}
+function agentForm(a) {
+  const type = el('select', {}, Object.entries(CLI_NAMES).map(([k, v]) => el('option', { value: k, selected: k === a.type }, v)));
+  const model = el('select');
+  const effort = el('select');
+  let groups = [];
+  const custom = el('input', { class: 'input custom-model hidden', placeholder: 'Model name', 'aria-label': 'Custom model name' });
+  const command = el('input', { value: a.command, placeholder: 'Command name or absolute path' });
+  const extra = el('input', { value: a.extra_args || '', placeholder: 'Optional CLI flags' });
+  const auto = el('input', { type: 'checkbox', class: 'switch', checked: !!a.auto_approve });
+  const autoName = el('div', { class: 'auto-name' });
+  const commandField = requiredField('Command', command, 'Command is required');
+  const effortField = field('Effort', effort);
+
+  const current = () => (model.value === CUSTOM_MODEL
+    ? groupModels(type.value, [{ id: custom.value.trim(), label: '' }])[0]
+    : groups.find((g) => g.id === model.value)) || { id: '', variants: null };
+  const modelValue = () => { const m = current(); return m.variants ? m.variants.get(effort.value) : m.id; };
+  const effortValue = () => (current().variants ? '' : effort.value);
+  // Keep the saved name (it may carry a numeric suffix) until CLI, model or effort changes
+  const label = () => (a.id && type.value === a.type && modelValue() === (a.model || '') && effortValue() === (a.effort || '')
+    ? a.name : [DEFAULT_COMMANDS[type.value], modelValue() || 'default', effortValue()].filter(Boolean).join('_'));
+  const showName = () => { autoName.textContent = label(); };
+  function fillEfforts(wanted) {
+    const { variants } = current();
+    const levels = ['', ...Object.keys(EFFORTS)].filter((k) => !variants || variants.has(k));
+    effort.replaceChildren(...levels.map((k) => el('option', { value: k }, EFFORTS[k] || 'CLI default')));
+    effort.value = [wanted, '', 'medium'].find((k) => levels.includes(k)) ?? levels[0];
+  }
+  // value is the full model id; wantedEffort applies when the id itself carries no effort
+  function fillModels(models, value, wantedEffort) {
+    const known = [...models];
+    if (value && !known.some((m) => m.id === value)) known.unshift({ id: value, label: value });
+    groups = groupModels(type.value, known);
+    model.replaceChildren(el('option', { value: '' }, 'CLI default'),
+      ...groups.map((m) => el('option', { value: m.id, title: m.label }, m.id)),
+      el('option', { value: CUSTOM_MODEL }, 'Custom…'));
+    const [id, level] = groups.flatMap((g) => [...(g.variants || [['', g.id]])].map(([k, full]) => [g.id, k, full]))
+      .find(([, , full]) => full === value) || ['', ''];
+    model.value = id;
+    fillEfforts(level || wantedEffort);
+  }
+  async function updateModels(value, wantedEffort) {
+    const forType = type.value;
+    fillModels([], value, wantedEffort);
+    const models = await loadModels(forType);
+    if (type.value !== forType) return; // CLI changed while loading
+    if (model.value !== CUSTOM_MODEL) fillModels(models, modelValue(), effort.value);
+    showName();
+  }
+  type.addEventListener('input', () => {
+    if (!command.value || Object.values(DEFAULT_COMMANDS).includes(command.value)) command.value = DEFAULT_COMMANDS[type.value];
+    custom.classList.add('hidden'); custom.value = '';
+    const same = type.value === a.type;
+    updateModels(same ? a.model || '' : '', same ? a.effort : '');
+    showName();
+  });
+  model.addEventListener('input', () => {
+    const on = model.value === CUSTOM_MODEL;
+    custom.classList.toggle('hidden', !on);
+    if (on) custom.focus();
+    fillEfforts(effort.value);
+    showName();
+  });
+  custom.addEventListener('input', () => { fillEfforts(effort.value); showName(); });
+  effort.addEventListener('input', showName);
+  fillModels([], a.model || '', a.effort); showName();
+  let loaded = false;
+
+  return {
+    form: el('form', { class: 'form-stack', novalidate: true },
+      el('div', { class: 'form-grid is-three' }, field('Agent', type), field('Model', model, { extra: custom }), effortField),
+      el('div', { class: 'field' }, el('div', { class: 'label' }, 'Name (automatic)'), autoName),
+      el('div', { class: 'form-grid' }, commandField.node, field('Extra arguments', extra)),
+      el('label', { class: 'switch-row' },
+        el('span', {}, el('span', { class: 'switch-title' }, 'Auto-approve permissions'),
+          el('span', { class: 'help' }, 'Every step using this agent edits files and runs commands without any permission check. Enable only for projects you trust.')),
+        auto),
+      submitOnEnter()),
+    focus: type,
+    label,
+    sub: () => [CLI_NAMES[type.value], auto.checked && 'Auto-approve'].filter(Boolean).join(' · '),
+    body: () => ({ type: type.value, model: modelValue(), effort: effortValue(), command: command.value, extra_args: extra.value, auto_approve: auto.checked }),
+    validate: () => {
+      if (model.value === CUSTOM_MODEL && !custom.value.trim()) { custom.classList.add('is-danger'); custom.focus(); return false; }
+      return commandField.validate();
+    },
+    shown: () => { if (!loaded) { loaded = true; updateModels(model.value === CUSTOM_MODEL ? '' : modelValue(), effort.value); } },
+  };
+}

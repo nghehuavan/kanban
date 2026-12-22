@@ -12,12 +12,12 @@ npm start            # http://127.0.0.1:6789
 npm test
 ```
 
-Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PATH, or their full paths set in **AI Brains**.
+Requires Node.js >= 18.17 and the CLIs you want to use (`claude`, `agy`) in your PATH, or their full paths set in **AI Agents**.
 
 ## How a task works
 
 1. **Add task** in the Plan column. Nothing runs yet.
-2. Press **Run Plan**. When the agent finishes, read its final result.
+2. Press **Run Plan**. When the agent finishes, read `plan.md`, and correct it if needed.
 3. Press **Move to Coding**, then **Run Coding**, and so on until Done.
 
 | The step is… | You can |
@@ -31,30 +31,43 @@ Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PA
 | Outdated | Run it again, because an earlier step has changed since |
 
 - Passed and Failed exist only in Review and Test.
-- Each step keeps one final result. A new run replaces it only when it finishes; after an error the old result stays readable but does not unlock the task.
-- The next agents receive the complete results of the earlier steps, your messages and your attachments.
+- Each step keeps one Markdown document. A new run replaces it only when it finishes; after an error the old document stays readable but does not unlock the task.
+- The next agents receive the complete documents of the earlier steps, your messages and your attachments.
 - Your messages are kept when a step runs again. Press **Remove** on one to stop sending it.
 - Dragging a card only changes its order inside the column.
+
+## Step documents
+
+| Step | Document | Holds |
+| --- | --- | --- |
+| Plan | `plan.md` | Goal, scope, files to change, steps, risks, verification |
+| Coding | `coding.md` | Changed files, differences from the plan, checks with real results |
+| Review | `review.md` | Problems found and what was checked |
+| Test | `test.md` | What was tested, failures, what was not tested |
+
+They are stored in the database with the task, not in the project folder. Coding works from `plan.md`; Review and Test work from `plan.md` and `coding.md`. Every document can be downloaded.
+
+**Edit** on `plan.md` corrects the plan without another run. Saving makes later results outdated. A finished task must be returned to an earlier step first.
 
 ## Settings
 
 | Item | What it is |
 | --- | --- |
 | Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added in **Skills** or in the project form |
-| AI Brains | CLI, model, effort, command, extra arguments and permissions |
-| Project | Folder, a prompt for every step, and the brain and skills of each step |
-| Task | Can use another brain for one of its steps: choose it next to **Run** |
+| AI Agents | CLI, model, effort, command, extra arguments and permissions |
+| Project | Folder, a prompt for every step, and the agent and skills of each step |
+| Task | Can use another agent for one of its steps: choose it next to **Run** |
 
-A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them, or copy the brains and skills of another project.
+A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them, or copy the agents and skills of another project.
 
-Each step also has fixed rules in `server/step-rules.js`, e.g. Plan and Review do not change files. When instructions disagree: your messages in the task > step rules > project prompt > skills.
+Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. When instructions disagree: your messages in the task > step rules > project prompt > skills.
 
 ## Permissions
 
-Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on a brain is off by default:
+Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on an agent is off by default:
 
 - **Off**: the CLI's own settings decide. Coding and Test may be refused when they edit files or run commands; the run log says what was refused.
-- **On**: every step using that brain works without any permission check. To limit it, create two brains and use the approved one only for the steps that need it.
+- **On**: every step using that agent works without any permission check. To limit it, create two agents and use the approved one only for the steps that need it.
 
 "Do not change files" for Plan and Review is an instruction, not a lock.
 
@@ -62,9 +75,11 @@ Agents run without a terminal, so the CLI cannot ask you for permission, and a r
 
 - Tasks of one project share its folder. Two agents running at once may change the same files, so the board asks first. Review may also see uncommitted changes of other tasks.
 - The server listens on `127.0.0.1` and has no login. Do not expose it to a network.
-- Antigravity receives the prompt on the command line, which limits its length. Use a Claude brain for very long tasks.
+- Antigravity receives the prompt on the command line, which limits its length. Use a Claude agent for very long tasks.
 
 ## Data
+
+A database from before AI Brains became AI Agents is converted at the first start. Older versions of the app cannot open it afterwards, so copy `data/` first if you may go back.
 
 Everything is in `data/`: `kanban-v2.db` (SQLite) and `uploads-v2/`. To move to another machine, stop the server and copy the folder.
 
@@ -77,17 +92,22 @@ Version 1 data (`kanban.db`, `uploads/`) is neither used nor changed.
 ## Structure
 
 ```
-server/workflow.js     Rules: what a task may do in each state
-server/engine.js       Runs steps and applies the rules; emits "finished" after each run
-server/outcome.js      Reads how a run ended (RESULT: DONE, PASS, FAIL, NEEDS_INPUT)
-server/prompt.js       Builds what an agent receives
-server/runner.js       Starts the CLIs and parses their output
-server/step-rules.js   Fixed rules of each step
-server/catalog.js      Brains, skills and projects
-server/db.js           SQLite schema and first data
-server/app.js          REST API and WebSocket
-public/                Plain HTML, CSS and JS modules (no build step)
-test/, testing/        Tests, and the fake CLI they use
+server/index.js      REST API, WebSocket, start and stop
+server/db.js         SQLite schema, first data, built-in skills
+server/settings.js   AI agents, skills and projects
+server/tasks.js      Tasks: runs steps, stores their documents; emits "finished" after each run
+server/workflow.js   Pure rules: allowed actions, step rules, prompts, how a run ended
+server/runner.js     Starts the CLIs and parses their output
+server/files.js      Folder picker, @ suggestions, uploads
+server/skills/       Built-in skills
+public/              Plain HTML, CSS and JS modules (no build step)
+  js/ui.js           Icons, DOM helpers, API calls, dialogs
+  js/store.js        Data of the page, task states and actions
+  js/board.js        Columns and cards
+  js/task.js         Task panel: documents, plan editor, run log, message box
+  js/projects.js     Project list and form, skill and folder pickers
+  js/settings.js     Skills and AI Agents editors
+test/app.test.js     Drives the real server with a fake CLI (no tokens used)
 ```
 
-**Automatic mode later:** listen to the `finished` event in `server/engine.js` and call `nextStep`, `returnStep` and `runStep`. They enforce the same rules as the buttons; `runCount` can limit the loop.
+**Automatic mode later:** listen to the `finished` event in `server/tasks.js` and call `nextStep`, `returnStep` and `runStep`. They enforce the same rules as the buttons; `runCount` can limit the loop.
