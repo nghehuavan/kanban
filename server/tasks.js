@@ -2,9 +2,10 @@
 import { EventEmitter } from 'node:events';
 import { db, httpError } from './db.js';
 import { isDirectory, onlyUploads, removeUploads } from './files.js';
+import { stepKnowledge } from './knowledge.js';
 import { getProject, stepSkills } from './settings.js';
 import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName, stripMarker } from './workflow.js';
-import { runCli, killTree } from './runner.js';
+import { runCli, killRun, killTree } from './runner.js';
 
 /**
  * Events: task, task_deleted, message, message_deleted, log_cleared, delta, and
@@ -242,6 +243,7 @@ function newSessionPrompt(task, project, { isRerun, log }) {
   return buildPrompt({
     project, task, step: task.step, isRerun, log,
     skills: stepSkills(project.id, task.step),
+    knowledge: stepKnowledge(project.id, task.step),
     documents: rows.slice(0, index).filter((r) => r.result),
     returned: rows.find((r) => r.step === own.return_from && r.result),
     previous: own.result,
@@ -260,15 +262,6 @@ function finish(taskId, step, { state, verdict, result, note }) {
 }
 
 // ---------- Stopping ----------
-function killRun(run) {
-  run.stopped = true;
-  const { child } = run;
-  if (!child) return;
-  killTree(child);
-  setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) killTree(child, 'SIGKILL');
-  }, 5000).unref();
-}
 export function stopStep(taskId) {
   allow(taskId, null, (a) => a.stop);
   const run = running.get(taskId);

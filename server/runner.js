@@ -40,6 +40,17 @@ export function killTree(child, signal = 'SIGTERM') {
   }
 }
 
+/** Stop a run { child, stopped }. A CLI that ignores the request is killed after 5 seconds. */
+export function killRun(run) {
+  run.stopped = true;
+  const { child } = run;
+  if (!child) return;
+  killTree(child);
+  setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) killTree(child, 'SIGKILL');
+  }, 5000).unref();
+}
+
 function describeTool(name, input) {
   const hint = input && typeof input === 'object' && (input.command || input.file_path || input.path || input.pattern || input.url || input.description || input.title);
   return `${name}${hint ? `: ${String(hint).slice(0, 200)}` : ''}`;

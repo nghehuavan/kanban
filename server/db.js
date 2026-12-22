@@ -55,6 +55,7 @@ const SCHEMA = `
     agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
     prompt TEXT NOT NULL DEFAULT '',
     rules TEXT NOT NULL DEFAULT '',
+    rules_draft TEXT,  -- rules proposed by an agent and waiting for the user, NULL: none
     PRIMARY KEY (project_id, step)
   );
   CREATE TABLE IF NOT EXISTS project_step_skills (
@@ -63,6 +64,16 @@ const SCHEMA = `
     skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
     PRIMARY KEY (project_id, step, skill_id),
     FOREIGN KEY (project_id, step) REFERENCES project_steps(project_id, step) ON DELETE CASCADE
+  );
+  CREATE TABLE IF NOT EXISTS project_knowledge (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('business','architecture','coding_style','skill')),
+    name TEXT NOT NULL COLLATE NOCASE,
+    content TEXT,  -- the version the steps receive, NULL: never applied
+    draft TEXT,    -- written by an agent and waiting for the user, NULL: none
+    steps TEXT NOT NULL DEFAULT '[]',
+    UNIQUE (project_id, kind, name)
   );
   CREATE TABLE IF NOT EXISTS tasks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,7 +115,7 @@ const SCHEMA = `
 /** CREATE TABLE IF NOT EXISTS does not change a table that is already there */
 function addMissingColumns() {
   const text = "TEXT NOT NULL DEFAULT ''";
-  for (const [table, name, type] of [['projects', 'rules', text], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
+  for (const [table, name, type] of [['projects', 'rules', text], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['project_steps', 'rules_draft', 'TEXT'], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
     const exists = db.pragma(`table_info(${table})`).some((c) => c.name === name);
     if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }

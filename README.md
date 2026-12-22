@@ -58,13 +58,29 @@ They are stored in the database with the task, not in the project folder. Coding
 | --- | --- |
 | Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added in **Skills** or in the project form |
 | AI Agents | CLI, model, effort, command, extra arguments and permissions |
-| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Skills**: the skills of each step |
+| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Skills**: the skills of each step. |
 | Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project. The skills are the same as in the project settings |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
 A new project starts with the skills of the Plan, Coding, Review and Test groups in the step of the same name. Add the skills of your stack (Laravel, MySQL…) to the steps that need them, or copy the agents and skills of another project.
 
-Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > skills.
+Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills.
+
+## Project knowledge
+
+An agent can study the project folder and describe it for the other agents:
+
+1. Press **Knowledge** next to **Settings** in the header of the project. It has one tab per part: **Project** (business, architecture, coding style), **Plan**, **Coding**, **Review** and **Test** (rules: what the step must always or never do; skills: guides for work that comes back often).
+2. In a tab, choose what you need and the agent, add what the code does not show in the notes, then press **Research**. Each part is researched on its own. Start with the project, because the steps build on it. You can close the dialog meanwhile.
+3. Correct each draft, answer what it lists under "Needs confirmation", and choose the steps that receive it. Delete the drafts you do not want with the trash button, or all of the tab with **Clean Plan drafts**, then press **Apply Plan**. Both buttons act on the tab you are in.
+
+- Steps receive only applied documents. A new draft does not change the version in use until you apply it.
+- Researching again updates the current versions, drafts included, so your corrections are passed on. For one part, the agent also receives the business, architecture and coding style that exist already.
+- A project has one research at a time.
+- Applied step rules become the **Rules** in the settings of that column, and replace what was there. The agent receives the rules you already wrote and is asked to keep what is still right.
+- Documents belong to one project, are stored in the board and are deleted with the project. The project folder does not change.
+- A Claude agent gets only tools that read, whatever its permission setting, and cannot read `.env` files, keys, credentials and `secrets/`. For Antigravity both are only instructions.
+- A run ends when the server stops. Start it again; drafts that were already written are kept.
 
 ## Permissions
 
@@ -95,6 +111,7 @@ Everything is in `data/`: `kanban.db` (SQLite) and `uploads/`. To move to anothe
 server/index.js      REST API, WebSocket, start and stop
 server/db.js         SQLite schema, first data, built-in skills
 server/settings.js   AI agents, skills and projects
+server/knowledge.js  Project knowledge: runs the agent that studies a project, stores drafts and applied documents
 server/tasks.js      Tasks: runs steps, stores their documents; emits "finished" after each run
 server/workflow.js   Pure rules: allowed actions, step rules, prompts, how a run ended
 server/runner.js     Starts the CLIs and parses their output
@@ -107,6 +124,7 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/board.js        Columns and cards
   js/task.js         Task panel: documents, plan editor, run log, message box
   js/projects.js     Project list and form, skill and folder pickers
+  js/knowledge.js    Knowledge dialog of a project
   js/settings.js     Skills and AI Agents editors
   js/agent-check.js  Dialog that checks the agent CLIs
 test/app.test.js     Drives the real server with a fake CLI (no tokens used)

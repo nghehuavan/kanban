@@ -67,7 +67,7 @@ const MARKERS = {
   plain: 'DONE means this step is complete. NEEDS_INPUT means you cannot continue without an answer from the user.\n\nRESULT: DONE\nRESULT: NEEDS_INPUT',
 };
 
-const section = (tag, ...lines) => `<${tag}>\n${lines.filter(Boolean).join('\n')}\n</${tag.split(' ')[0]}>`;
+export const section = (tag, ...lines) => `<${tag}>\n${lines.filter(Boolean).join('\n')}\n</${tag.split(' ')[0]}>`;
 const documentSection = (step, content) => section(`document name="${documentName(step)}"`, content);
 const attached = (files) => section('attached_files', 'Read them directly from these paths:', ...files.map((f) => `- ${f}`));
 /** How to finish: the document of the step, then the result line */
@@ -82,9 +82,9 @@ const ending = (step) => [
  * Prompt of a new session.
  * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
- * files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
+ * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
-export function buildPrompt({ project, step, task, skills, documents, returned, previous, isRerun, inputs, files, log }) {
+export function buildPrompt({ project, step, task, skills, knowledge = [], documents, returned, previous, isRerun, inputs, files, log }) {
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task.'),
@@ -93,6 +93,7 @@ export function buildPrompt({ project, step, task, skills, documents, returned, 
     section('step_rules', 'These rules win over the skills, but not over the project rules and the project prompt.', STEP_RULES[step]),
     own.rules && section('custom_step_rules', 'More rules for this step in this project. They win over the step prompt and the skills, but not over the rules above.', own.rules),
     own.prompt && section('step_prompt', 'How to do this step in this project. It wins over the skills, but not over anything above.', own.prompt),
+    knowledge.length && section('project_knowledge', 'What is known about this project. It wins over the skills, but not over anything above. Where it disagrees with the code, trust the code and say so. Nothing under "Needs confirmation" is certain.', knowledge.map((k) => `\n# ${k.name}\n${k.content}`).join('\n')),
     skills.length && section('skills', 'Guidelines to follow within the step rules. Where they disagree, the more specific one wins.', skills.map((s) => `\n# ${s.name}\n${s.content}`).join('\n')),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),

@@ -9,6 +9,7 @@ import { WebSocketServer } from 'ws';
 import { UPLOAD_DIR, markInterrupted } from './db.js';
 import { checkAgent, checkType } from './agent-check.js';
 import * as files from './files.js';
+import * as knowledge from './knowledge.js';
 import * as settings from './settings.js';
 import * as tasks from './tasks.js';
 import { STEP_RULES } from './workflow.js';
@@ -57,7 +58,13 @@ crud('/api/skills', settings.listSkills, settings.saveSkill, settings.deleteSkil
 route('get', '/api/skill-groups', settings.listGroups);
 route('post', '/api/skill-groups', (id, body) => settings.createGroup(body));
 route('delete', '/api/skill-groups/:id', settings.deleteGroup);
-crud('/api/projects', settings.listProjects, settings.saveProject, tasks.deleteProject);
+crud('/api/projects', settings.listProjects, settings.saveProject, (id) => { knowledge.forget(id); tasks.deleteProject(id); });
+route('get', '/api/projects/:id/knowledge', knowledge.getKnowledge);
+route('post', '/api/projects/:id/knowledge/generate', knowledge.generate);
+route('post', '/api/projects/:id/knowledge/stop', knowledge.stop);
+route('put', '/api/projects/:id/knowledge/:documentId', (id, body, req) => knowledge.applyDocument(id, req.params.documentId, body));
+route('delete', '/api/projects/:id/knowledge/:documentId', (id, body, req) => knowledge.deleteDocument(id, req.params.documentId));
+route('delete', '/api/projects/:id/knowledge/:documentId/draft', (id, body, req) => knowledge.discardDraft(id, req.params.documentId));
 route('get', '/api/models/:type', (id, body, req) => settings.listModels(req.params.type));
 
 route('get', '/api/meta', () => ({ home: os.homedir(), step_rules: STEP_RULES, dev: process.env.KANBAN_DEV === '1' }));
@@ -96,12 +103,12 @@ app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws', verifyClient: ({ req }) => sameOrigin(req) });
 wss.on('error', () => {}); // it repeats the server's errors, which are reported below
-for (const type of ['task', 'task_deleted', 'message', 'message_deleted', 'log_cleared', 'delta']) {
-  tasks.events.on(type, (payload) => {
-    const data = JSON.stringify({ type, payload });
-    for (const c of wss.clients) if (c.readyState === 1) c.send(data);
-  });
-}
+const broadcast = (type) => (payload) => {
+  const data = JSON.stringify({ type, payload });
+  for (const c of wss.clients) if (c.readyState === 1) c.send(data);
+};
+for (const type of ['task', 'task_deleted', 'message', 'message_deleted', 'log_cleared', 'delta']) tasks.events.on(type, broadcast(type));
+knowledge.events.on('knowledge', broadcast('knowledge'));
 
 // ---------- Start and stop ----------
 server.on('error', (err) => {
@@ -115,6 +122,7 @@ server.listen(PORT, HOST, () => {
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     tasks.stopAll();
+    knowledge.stopAll();
     process.exit(0);
   });
 }

@@ -303,3 +303,24 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .role-status .is-ok { color: #4fd18b; } .role-status .is-failed { color: var(--danger); }
 .role-status .is-checking { color: var(--muted); } .role-status .is-checking svg { animation: spin 1.2s linear infinite; }
 .agent-test .button { margin-top: 8px; }
+
+/* ---- Project knowledge ---- */
+.knowledge-kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.knowledge-kind { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; cursor: pointer; }
+.knowledge-kind:hover { background: var(--surface-3); }
+.knowledge-kind input { margin-top: 3px; }
+.knowledge-kind b, .knowledge-kind .muted { display: block; }
+.knowledge h3.label { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.knowledge .step-tab .is-busy svg { animation: spin 1.2s linear infinite; }
+.knowledge .step-tab .icon { width: 14px; height: 14px; }
+.fold-count.has-drafts { background: #ffb54722; color: var(--warn); }
+.knowledge-actions { display: flex; align-items: center; gap: 8px; }
+.knowledge-run:empty { display: none; }
+.knowledge > .form-tabs { position: sticky; top: -6px; z-index: 1; background: var(--surface); }
+.knowledge-state { display: flex; align-items: center; gap: 6px; }
+.knowledge-state.is-running svg { animation: spin 1.2s linear infinite; }
+.knowledge-state.is-done { color: #4fd18b; } .knowledge-state.is-error { color: var(--danger); }
+.knowledge-log { display: flex; flex-direction: column; gap: 4px; max-height: 200px; overflow-y: auto; }
+.knowledge-log .msg.assistant { white-space: pre-wrap; }
+.knowledge-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin: 8px 0; }
+.knowledge-steps label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
