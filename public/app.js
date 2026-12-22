@@ -8,6 +8,7 @@ const ICONS = {
   settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>',
   robot: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 13v2M15 13v2"/>',
   brain: '<path d="M12 5a3 3 0 0 0-5.8-1A3 3 0 0 0 4 9a3.5 3.5 0 0 0 .5 6A3.5 3.5 0 0 0 12 18zM12 5a3 3 0 0 1 5.8-1A3 3 0 0 1 20 9a3.5 3.5 0 0 1-.5 6A3.5 3.5 0 0 1 12 18zM12 5v13"/>',
+  book: '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>',
   folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
   file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>',
   home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
@@ -43,7 +44,7 @@ const AGENT_STATES = {
 const AGENT_TYPES = { claude: 'Claude CLI', antigravity: 'Antigravity CLI', opencode: 'OpenCode CLI' };
 
 // ================= State =================
-const S = { agents: [], brains: [], projects: [], projectId: null, tasks: new Map(), task: null, attachments: [], home: '' };
+const S = { agents: [], skills: [], brains: [], projects: [], projectId: null, tasks: new Map(), task: null, attachments: [], home: '' };
 const $ = (sel, root = document) => root.querySelector(sel);
 const el = (tag, attrs = {}, ...children) => {
   const e = document.createElement(tag);
@@ -120,7 +121,7 @@ function onTaskUpdate(t) {
 async function loadAll() {
   const meta = await api('GET', '/api/meta');
   S.home = meta.home; S.defaultProjectPrompt = meta.defaultProjectPrompt;
-  [S.agents, S.brains, S.projects] = await Promise.all([api('GET', '/api/agents'), api('GET', '/api/brains'), api('GET', '/api/projects')]);
+  [S.agents, S.skills, S.brains, S.projects] = await Promise.all([api('GET', '/api/agents'), api('GET', '/api/skills'), api('GET', '/api/brains'), api('GET', '/api/projects')]);
   renderProjects();
   const saved = Number(localStorage.getItem('projectId'));
   const p = S.projects.find((x) => x.id === saved) || S.projects[0];
@@ -134,6 +135,45 @@ const toOptions = (items, selected, withNone) => [
 const agentOptions = (selected) => toOptions(S.agents, selected, true);
 const brainOptions = (selected) => toOptions(S.brains, selected, !S.brains.some((b) => b.id === selected));
 const idOf = (select) => Number(select.value) || null;
+
+// ---- Technologies of a project: one skill per slot ----
+const ROLE_NAMES = { frontend: 'Front-End', backend: 'Back-End', mobile: 'Mobile' };
+const KIND_NAMES = { language: 'Language', framework: 'Framework', database: 'Database', platform: 'Platform' };
+const SLOTS = { frontend: ['framework'], backend: ['language', 'framework', 'database'], mobile: ['platform'] };
+function skillPickers(selectedIds = []) {
+  const chosen = (list) => list.find((x) => selectedIds.includes(x.id))?.id;
+  const inSlot = (role, kind) => S.skills.filter((x) => x.role === role && x.kind === kind);
+  const selects = [];
+  const picker = (role, kind) => {
+    const list = inSlot(role, kind);
+    const select = el('select', {}, toOptions(list, chosen(list), true));
+    selects.push(select);
+    return select;
+  };
+  const frontend = picker('frontend', 'framework');
+  const language = picker('backend', 'language');
+  const framework = picker('backend', 'framework');
+  const database = picker('backend', 'database');
+  const mobile = picker('mobile', 'platform');
+  // Only frameworks of the selected language are offered
+  const fillFrameworks = (selected) => {
+    const list = inSlot('backend', 'framework').filter((x) => x.parent_id === idOf(language));
+    framework.replaceChildren(...toOptions(list, selected, true));
+    framework.disabled = !list.length;
+  };
+  const group = (title, ...fields) => el('fieldset', { class: 'tech-group' }, el('legend', {}, title), el('div', { class: 'form-grid is-tech' }, fields));
+  fillFrameworks(chosen(inSlot('backend', 'framework')));
+  language.addEventListener('input', () => fillFrameworks());
+  return {
+    node: el('div', { class: 'tech' },
+      el('div', { class: 'label' }, 'Technologies'),
+      el('p', { class: 'help' }, 'Skills added for agents with the matching role. After a change, the next message in a task starts a new session.'),
+      group('Front-End', field('Framework', frontend)),
+      group('Back-End', field('Language', language), field('Framework', framework), field('Database', database)),
+      group('Mobile', field('Platform', mobile))),
+    ids: () => selects.map(idOf).filter(Boolean),
+  };
+}
 function renderProjects() {
   const ul = $('#project-list'); ul.innerHTML = '';
   for (const p of S.projects) {
@@ -159,9 +199,10 @@ $('#btn-project-settings').onclick = () => {
   const name = el('input', { value: project.name });
   const agent = el('select', {}, agentOptions(project.default_agent_id));
   const brain = el('select', {}, brainOptions(project.default_brain_id));
+  const tech = skillPickers(project.skill_ids);
   const prompt = el('textarea', { rows: 12, placeholder: 'Rules every agent must follow in this project…' }, project.prompt);
   const nameField = requiredField('Project name', name, 'Name is required');
-  const body = () => ({ name: name.value.trim(), default_agent_id: idOf(agent), default_brain_id: idOf(brain), prompt: prompt.value.trim() });
+  const body = () => ({ name: name.value.trim(), default_agent_id: idOf(agent), default_brain_id: idOf(brain), prompt: prompt.value.trim(), skill_ids: tech.ids() });
   const initial = JSON.stringify(body());
   const reset = el('button', { class: 'button is-small', type: 'button', onclick: () => { prompt.value = S.defaultProjectPrompt; prompt.focus(); } }, 'Reset to default');
   const remove = el('button', { class: 'button is-quiet is-del', type: 'button', onclick: () => removeProject(project) }, icon('trash'), el('span', {}, 'Remove project'));
@@ -178,6 +219,7 @@ $('#btn-project-settings').onclick = () => {
   } },
     nameField.node,
     el('div', { class: 'form-grid' }, field('Default agent', agent), field('Default brain', brain)),
+    tech.node,
     field('Project prompt', prompt, { extra: el('div', { class: 'prompt-foot' },
       el('p', { class: 'help' }, 'Sent with every message to any agent in this project, including ongoing conversations. Leave empty to send nothing.'), reset) }));
   openModal('Project settings', [form], [remove, el('span', { class: 'spacer' }), el('button', { class: 'button', type: 'button', 'data-close': 'modal' }, 'Cancel'), save],
@@ -541,13 +583,14 @@ $('#btn-add-project').onclick = () => {
   pathInput.value = S.home;
   const agent = el('select', {}, agentOptions(S.agents[0]?.id));
   const brain = el('select', {}, brainOptions(S.brains[0]?.id));
+  const tech = skillPickers();
   const choose = el('button', { class: 'button', type: 'button', onclick: async () => {
     const dir = await chooseFolder(pathInput.value.trim());
     if (dir) pathInput.value = dir;
     choose.focus();
   } }, 'Choose');
   const submit = el('button', { class: 'button is-link', onclick: () => withLoading(submit, async () => {
-    const p = await api('POST', '/api/projects', { name: name.value, path: pathInput.value, default_agent_id: idOf(agent), default_brain_id: idOf(brain) });
+    const p = await api('POST', '/api/projects', { name: name.value, path: pathInput.value, default_agent_id: idOf(agent), default_brain_id: idOf(brain), skill_ids: tech.ids() });
     S.projects.push(p); closeModal(); selectProject(p.id);
   }) }, 'Add project');
   openModal('Add project', [el('div', { class: 'form-stack' },
@@ -556,12 +599,14 @@ $('#btn-add-project').onclick = () => {
       el('div', { class: 'path-row' }, pathInput,
         choose)),
     field('Project name', name),
-    el('div', { class: 'form-grid' }, field('Default agent', agent), field('Default brain', brain)))],
+    el('div', { class: 'form-grid' }, field('Default agent', agent), field('Default brain', brain)),
+    tech.node)],
   [el('button', { class: 'button', 'data-close': 'modal' }, 'Cancel'), submit]);
 };
 
 // ---- Settings editor: item list on the left, form on the right ----
-// cfg: { title, noun, key (list in S), url, blank(), form(item) -> { form, focus, label(), sub(), body(), validate(), shown? } }
+// cfg: { title, noun, key (list in S), url, blank(), form(item) -> { form, focus, label(), sub(), body(), validate(), shown? }, deleteNote?(item) }
+// Items with is_default cannot be deleted; their button restores the original content instead.
 function openEditor(cfg) {
   const noun = cfg.noun.toLowerCase();
   const list = el('div', { class: 'role-list' });
@@ -569,7 +614,7 @@ function openEditor(cfg) {
   let entries = [];
   const addBtn = el('button', { class: 'button is-quiet', onclick: () => {
     const entry = createEntry(cfg.blank());
-    entries.push(entry); select(entry); entry.view.focus.focus();
+    entries.push(entry); select(entry); entry.node.scrollIntoView({ block: 'nearest' }); entry.view.focus.focus();
   } }, icon('plus'), el('span', {}, `Add ${noun}`));
 
   function createEntry(item) {
@@ -592,7 +637,9 @@ function openEditor(cfg) {
     entry.view = cfg.form(item);
     entry.view.form.addEventListener('input', () => { entry.dirty = true; entry.refresh(); });
     entry.view.form.addEventListener('submit', (e) => { e.preventDefault(); if (!entry.save.disabled) saveEntry(entry); });
-    entry.del.textContent = item.id ? `Delete ${noun}` : 'Discard';
+    entry.del.textContent = item.is_default ? 'Reset to default' : item.id ? `Delete ${noun}` : 'Discard';
+    entry.del.classList.toggle('is-danger', !item.is_default);
+    entry.del.disabled = !!item.is_default && !item.is_edited;
     entry.refresh();
   }
   function select(entry) {
@@ -608,19 +655,26 @@ function openEditor(cfg) {
     await withLoading(entry.save, async () => {
       const { item } = entry;
       const saved = item.id ? await api('PUT', `${cfg.url}/${item.id}`, entry.view.body()) : await api('POST', cfg.url, entry.view.body());
-      const i = S[cfg.key].findIndex((x) => x.id === saved.id);
-      i >= 0 ? (S[cfg.key][i] = saved) : S[cfg.key].push(saved);
-      const active = entry.node.classList.contains('is-active');
-      setItem(entry, saved);
-      if (active) select(entry);
-      toast(`${cfg.noun} saved`, 'is-success');
-      await refreshAgentViews();
+      await applySaved(entry, saved, `${cfg.noun} saved`);
     });
+  }
+  async function applySaved(entry, saved, message) {
+    const i = S[cfg.key].findIndex((x) => x.id === saved.id);
+    i >= 0 ? (S[cfg.key][i] = saved) : S[cfg.key].push(saved);
+    const active = entry.node.classList.contains('is-active');
+    setItem(entry, saved);
+    if (active) select(entry);
+    toast(message, 'is-success');
+    await refreshAgentViews();
   }
   async function removeEntry(entry) {
     const { item } = entry;
+    if (item.is_default) {
+      if (!await askConfirm(`Restore the original content of "${item.name}"? Your changes will be lost.`, 'Reset')) return;
+      return applySaved(entry, await api('PUT', `${cfg.url}/${item.id}`, { reset: true }), `${cfg.noun} reset`);
+    }
     if (item.id) {
-      if (!await askConfirm(`Delete ${noun} "${item.name}"?`)) return;
+      if (!await askConfirm([`Delete ${noun} "${item.name}"?`, cfg.deleteNote?.(item)].filter(Boolean).join(' '))) return;
       await api('DELETE', `${cfg.url}/${item.id}`);
       S[cfg.key] = S[cfg.key].filter((x) => x.id !== item.id);
       S.projects = await api('GET', '/api/projects'); // the server clears this default on affected projects
@@ -656,14 +710,16 @@ function requiredField(label, input, message) {
 }
 const submitOnEnter = () => el('button', { type: 'submit', hidden: true }); // lets Enter save the form
 
-// ---- AI agents: prompt + skills ----
+// ---- AI agents: role, prompt + base skills ----
 $('#btn-agents').onclick = () => openEditor({
   title: 'AI Agents', noun: 'Agent', key: 'agents', url: '/api/agents',
-  blank: () => ({ name: '', prompt: '', skills: '' }),
+  blank: () => ({ name: '', role: '', prompt: '', skills: '' }),
   form: agentForm,
 });
 function agentForm(a) {
   const name = el('input', { value: a.name, placeholder: 'e.g. QA Engineer' });
+  const roles = Object.entries(ROLE_NAMES).map(([k, v]) => ({ key: k, name: v, box: el('input', { type: 'checkbox', checked: a.role.split(',').includes(k) }) }));
+  const checked = () => roles.filter((r) => r.box.checked);
   const prompt = el('textarea', { rows: 7, placeholder: 'Who the agent is and how it should work…' }, a.prompt);
   const skills = el('textarea', { rows: 7, placeholder: 'Skills, rules and checklists the agent should apply…' }, a.skills);
   for (const t of [prompt, skills]) t.addEventListener('input', () => autoGrow(t));
@@ -671,15 +727,61 @@ function agentForm(a) {
   return {
     form: el('form', { class: 'form-stack', novalidate: true },
       nameField.node,
+      el('fieldset', { class: 'field roles' }, el('legend', { class: 'label' }, 'Role'),
+        el('div', { class: 'role-checks' }, roles.map((r) => el('label', { class: 'checkbox' }, r.box, r.name))),
+        el('p', { class: 'help' }, 'Decides which of the project\'s technology skills this agent receives. Select several for a full-stack agent, or none to send only the base skills.')),
       field('Prompt', prompt),
-      field('Skills', skills, { extra: el('p', { class: 'help' }, 'Prompt and skills are sent when a conversation starts. Changes do not affect ongoing conversations.') }),
+      field('Base skills', skills, { extra: el('p', { class: 'help' }, 'Prompt and skills are sent when a conversation starts. Changes do not affect ongoing conversations.') }),
       submitOnEnter()),
     focus: name,
     label: () => name.value.trim(),
-    sub: () => '',
-    body: () => ({ name: name.value, prompt: prompt.value, skills: skills.value }),
+    sub: () => checked().map((r) => r.name).join(' · '),
+    body: () => ({ name: name.value, role: checked().map((r) => r.key).join(','), prompt: prompt.value, skills: skills.value }),
     validate: nameField.validate,
     shown: () => { autoGrow(prompt); autoGrow(skills); },
+  };
+}
+
+// ---- Technology skills ----
+$('#btn-skills').onclick = () => openEditor({
+  title: 'Skills', noun: 'Skill', key: 'skills', url: '/api/skills',
+  blank: () => ({ name: '', role: 'frontend', kind: 'framework', parent_id: null, content: '' }),
+  form: skillForm,
+  deleteNote: (skill) => {
+    const names = S.projects.filter((p) => p.skill_ids.includes(skill.id)).map((p) => p.name);
+    return names.length ? `It will be removed from: ${names.join(', ')}.` : '';
+  },
+});
+function skillForm(k) {
+  // Role, type and language are fixed once saved, so selections in projects stay valid
+  const types = Object.entries(SLOTS).flatMap(([role, kinds]) => kinds.map((kind) => [`${role}/${kind}`, `${ROLE_NAMES[role]} · ${KIND_NAMES[kind]}`]));
+  const type = el('select', { disabled: !!k.id }, types.map(([v, label]) => el('option', { value: v, selected: v === `${k.role}/${k.kind}` }, label)));
+  const languages = S.skills.filter((x) => x.role === 'backend' && x.kind === 'language');
+  const language = el('select', { disabled: !!k.id }, toOptions(languages, k.parent_id));
+  const name = el('input', { value: k.name, placeholder: 'e.g. Svelte', readonly: !!k.is_default });
+  const content = el('textarea', { rows: 14, placeholder: 'Rules the agent should follow for this technology…' }, k.content);
+  content.addEventListener('input', () => autoGrow(content));
+  const nameField = requiredField('Name', name, 'Name is required');
+  const languageField = field('Language', language);
+  const isFramework = () => type.value === 'backend/framework';
+  const showLanguage = () => languageField.classList.toggle('hidden', !isFramework());
+  type.addEventListener('input', showLanguage);
+  showLanguage();
+  return {
+    form: el('form', { class: 'form-stack', novalidate: true },
+      nameField.node,
+      el('div', { class: 'form-grid' }, field('Type', type), languageField),
+      field('Content', content, { extra: el('p', { class: 'help' }, 'Sent when a conversation starts, if the project uses this skill. Changes do not affect ongoing conversations.') }),
+      submitOnEnter()),
+    focus: name,
+    label: () => name.value.trim(),
+    sub: () => [types.find(([v]) => v === type.value)[1], isFramework() && language.selectedOptions[0]?.textContent, k.is_edited && 'Edited'].filter(Boolean).join(' · '),
+    body: () => {
+      const [role, kind] = type.value.split('/');
+      return { name: name.value, content: content.value, role, kind, parent_id: isFramework() ? idOf(language) : null };
+    },
+    validate: nameField.validate,
+    shown: () => autoGrow(content),
   };
 }
 

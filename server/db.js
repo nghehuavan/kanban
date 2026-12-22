@@ -1,13 +1,15 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PRESET_AGENTS, DEFAULT_PROJECT_PROMPT } from './presets.js';
+import { PRESET_AGENTS, LEGACY_SKILLS, DEFAULT_PROJECT_PROMPT } from './presets.js';
+import { defaultSkills } from './skills.js';
 
 const AGENTS_SCHEMA = `CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   prompt TEXT NOT NULL DEFAULT '',
   skills TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );`;
 
@@ -29,18 +31,28 @@ export function brainName(type, model, effort = '', excludeId = 0) {
   return name;
 }
 
-const columnsOf = (table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+const columnsOf = (table) =>
+  db
+    .prepare(`PRAGMA table_info(${table})`)
+    .all()
+    .map((c) => c.name);
 const agentColumns = columnsOf('agents');
 const isNewAgentsTable = !agentColumns.length || agentColumns.includes('command');
+const isBeforeSkills = agentColumns.length > 0 && !columnsOf('skills').length;
+if (isBeforeSkills) backupDatabase();
 if (agentColumns.includes('command')) splitAgentsAndBrains();
+
+function backupDatabase() {
+  const backup = path.join(DATA_DIR, `kanban.backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+  db.prepare('VACUUM INTO ?').run(backup);
+  console.log(`Upgrading the database. Backup saved to ${backup}`);
+}
 
 /**
  * Upgrade databases where one "agents" row held both the role and the CLI settings.
  * Old rows become brains (ids are kept); rows that had a role prompt also become agents.
  */
 function splitAgentsAndBrains() {
-  const backup = path.join(DATA_DIR, `kanban.backup-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-  db.prepare('VACUUM INTO ?').run(backup);
   db.transaction(() => {
     if (!agentColumns.includes('role_prompt')) db.exec("ALTER TABLE agents ADD COLUMN role_prompt TEXT NOT NULL DEFAULT ''");
     db.exec(`
@@ -66,7 +78,6 @@ function splitAgentsAndBrains() {
     for (const b of old) db.prepare('UPDATE brains SET name=? WHERE id=?').run(brainName(b.type, b.model, '', b.id), b.id);
     db.exec('ALTER TABLE brains DROP COLUMN role_prompt');
   })();
-  console.log(`Database upgraded. Backup saved to ${backup}`);
 }
 
 const isNewBrainsTable = !columnsOf('brains').length;
@@ -105,6 +116,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   session_id TEXT,
   session_agent_id INTEGER,
   session_brain_id INTEGER,
+  session_skills TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -131,16 +143,77 @@ if (!columnsOf('projects').includes('prompt')) {
   })();
 }
 
+// The skills table is created last, so an interrupted upgrade runs again
+db.transaction(() => {
+  if (!columnsOf('agents').includes('role')) db.exec("ALTER TABLE agents ADD COLUMN role TEXT NOT NULL DEFAULT ''");
+  if (!columnsOf('tasks').includes('session_skills')) db.exec("ALTER TABLE tasks ADD COLUMN session_skills TEXT NOT NULL DEFAULT ''");
+  if (isBeforeSkills) upgradePresetAgents();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS skills (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      role TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      parent_id INTEGER REFERENCES skills(id),
+      name TEXT NOT NULL,
+      file TEXT UNIQUE,
+      content TEXT
+    );
+    CREATE TABLE IF NOT EXISTS project_skills (
+      project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      skill_id INTEGER NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+      PRIMARY KEY (project_id, skill_id)
+    );
+  `);
+  registerDefaultSkills();
+})();
+
+/** Give FE Dev and BE Dev their role, refresh skills that were never edited, and add Mobile Dev */
+function upgradePresetAgents() {
+  for (const a of PRESET_AGENTS) {
+    if (!LEGACY_SKILLS[a.name]) continue;
+    db.prepare("UPDATE agents SET role=? WHERE name=? AND role=''").run(a.role, a.name);
+    db.prepare('UPDATE agents SET skills=? WHERE name=? AND skills=?').run(a.skills, a.name, LEGACY_SKILLS[a.name]);
+  }
+  const mobile = PRESET_AGENTS.find((a) => a.role === 'mobile');
+  if (!db.prepare('SELECT 1 FROM agents WHERE name=?').get(mobile.name)) {
+    db.prepare('INSERT INTO agents (name, role, prompt, skills) VALUES (@name, @role, @prompt, @skills)').run(mobile);
+  }
+}
+/** Add a row for every new skill file. Content stays in the file until it is edited in the UI. */
+function registerDefaultSkills() {
+  const idOf = (file) => db.prepare('SELECT id FROM skills WHERE file=?').pluck().get(file);
+  const ins = db.prepare('INSERT INTO skills (role, kind, parent_id, name, file) VALUES (?, ?, ?, ?, ?)');
+  for (const s of defaultSkills.values()) {
+    const id = idOf(s.file);
+    if (id) db.prepare('UPDATE skills SET name=? WHERE id=?').run(s.name, id);
+    else ins.run(s.role, s.kind, s.parent ? idOf(s.parent) : null, s.name, s.file);
+  }
+}
+
 // Seed defaults only when the tables are first created, so deleted presets stay deleted
 if (isNewAgentsTable) {
   const exists = db.prepare('SELECT 1 FROM agents WHERE name=?');
-  const ins = db.prepare('INSERT INTO agents (name, prompt, skills) VALUES (@name, @prompt, @skills)');
+  const ins = db.prepare('INSERT INTO agents (name, role, prompt, skills) VALUES (@name, @role, @prompt, @skills)');
   for (const a of PRESET_AGENTS) if (!exists.get(a.name)) ins.run(a);
+}
+// Presets added after the first release: inserted once, so deleting them is permanent
+if (db.pragma('user_version', { simple: true }) < 1) {
+  db.transaction(() => {
+    const fullstack = PRESET_AGENTS.find((a) => a.name === 'FullStack Dev');
+    if (!db.prepare('SELECT 1 FROM agents WHERE name=?').get(fullstack.name)) {
+      db.prepare('INSERT INTO agents (name, role, prompt, skills) VALUES (@name, @role, @prompt, @skills)').run(fullstack);
+    }
+    db.pragma('user_version = 1');
+  })();
 }
 if (isNewBrainsTable) {
   // claude_default and agy_default: model and effort are left to each CLI's own settings
   const ins = db.prepare('INSERT INTO brains (name, type, command) VALUES (?, ?, ?)');
-  for (const [type, command] of [['claude', 'claude'], ['antigravity', 'agy']]) ins.run(brainName(type, ''), type, command);
+  for (const [type, command] of [
+    ['claude', 'claude'],
+    ['antigravity', 'agy'],
+  ])
+    ins.run(brainName(type, ''), type, command);
 }
 
 // Tasks left "running" by an unexpected shutdown are marked as errors

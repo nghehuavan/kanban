@@ -10,6 +10,8 @@ import { WebSocketServer } from 'ws';
 import { db, UPLOAD_DIR, STATUSES, parseMessage, brainName } from './db.js';
 import { runAgent, killTree } from './runner.js';
 import { DEFAULT_PROJECT_PROMPT } from './presets.js';
+import { ROLES } from './skills.js';
+import { listSkills, createSkill, updateSkill, deleteSkill, projectSkillIds, setProjectSkills, skillsForRoles } from './skill-store.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 6789);
@@ -37,14 +39,20 @@ const wrap = (fn) => (req, res) => {
 };
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-// ---------- AI agents (role: prompt + skills) ----------
+// ---------- AI agents (role, prompt + base skills) ----------
 const pickText = (body, fields) => Object.fromEntries(fields.filter((f) => body[f] !== undefined).map((f) => [f, String(body[f] ?? '').trim()]));
 function updateRow(table, id, values) {
   const keys = Object.keys(values);
   if (keys.length) db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k}=@${k}`).join(',')} WHERE id=@id`).run({ ...values, id });
   return db.prepare(`SELECT * FROM ${table} WHERE id=?`).get(id);
 }
-const AGENT_FIELDS = ['name', 'prompt', 'skills'];
+const AGENT_FIELDS = ['name', 'role', 'prompt', 'skills'];
+/** Roles are stored as "frontend,backend": known names, no duplicates, fixed order */
+function normalizeRole(role) {
+  const names = role.split(',').map((r) => r.trim()).filter(Boolean);
+  if (names.some((r) => !ROLES.includes(r))) throw httpError(400, 'Invalid role');
+  return ROLES.filter((r) => names.includes(r)).join(',');
+}
 app.get(
   '/api/agents',
   wrap((req, res) => res.json(db.prepare('SELECT * FROM agents ORDER BY id').all())),
@@ -52,9 +60,10 @@ app.get(
 app.post(
   '/api/agents',
   wrap((req, res) => {
-    const a = { name: '', prompt: '', skills: '', ...pickText(req.body, AGENT_FIELDS) };
+    const a = { name: '', role: '', prompt: '', skills: '', ...pickText(req.body, AGENT_FIELDS) };
     if (!a.name) throw httpError(400, 'Agent name is required');
-    const r = db.prepare('INSERT INTO agents (name,prompt,skills) VALUES (@name,@prompt,@skills)').run(a);
+    a.role = normalizeRole(a.role);
+    const r = db.prepare('INSERT INTO agents (name,role,prompt,skills) VALUES (@name,@role,@prompt,@skills)').run(a);
     res.json(db.prepare('SELECT * FROM agents WHERE id=?').get(r.lastInsertRowid));
   }),
 );
@@ -64,6 +73,7 @@ app.put(
     if (!db.prepare('SELECT 1 FROM agents WHERE id=?').get(req.params.id)) throw httpError(404, 'Agent not found');
     const a = pickText(req.body, AGENT_FIELDS);
     if (a.name === '') throw httpError(400, 'Agent name is required');
+    if (a.role !== undefined) a.role = normalizeRole(a.role);
     res.json(updateRow('agents', req.params.id, a));
   }),
 );
@@ -71,6 +81,25 @@ app.delete(
   '/api/agents/:id',
   wrap((req, res) => {
     db.prepare('DELETE FROM agents WHERE id=?').run(req.params.id);
+    res.json({ ok: true });
+  }),
+);
+
+// ---------- Technology skills ----------
+app.get('/api/skills', wrap((req, res) => res.json(listSkills())));
+app.post('/api/skills', wrap((req, res) => res.json(createSkill(req.body))));
+app.put(
+  '/api/skills/:id',
+  wrap((req, res) => {
+    const skill = updateSkill(req.params.id, req.body);
+    if (!skill) throw httpError(404, 'Skill not found');
+    res.json(skill);
+  }),
+);
+app.delete(
+  '/api/skills/:id',
+  wrap((req, res) => {
+    deleteSkill(req.params.id);
     res.json({ ok: true });
   }),
 );
@@ -146,9 +175,11 @@ app.get(
 );
 
 // ---------- Projects ----------
+const withSkills = (project) => project && { ...project, skill_ids: projectSkillIds(project.id) };
+const getProject = (id) => withSkills(db.prepare('SELECT * FROM projects WHERE id=?').get(id));
 app.get(
   '/api/projects',
-  wrap((req, res) => res.json(db.prepare('SELECT * FROM projects ORDER BY id').all())),
+  wrap((req, res) => res.json(db.prepare('SELECT * FROM projects ORDER BY id').all().map(withSkills))),
 );
 app.post(
   '/api/projects',
@@ -156,10 +187,14 @@ app.post(
     const p = String(req.body.path || '').trim();
     if (!p || !fs.existsSync(p) || !fs.statSync(p).isDirectory()) throw httpError(400, 'Folder does not exist');
     const name = String(req.body.name || '').trim() || path.basename(p);
-    const r = db
-      .prepare('INSERT INTO projects (name,path,prompt,default_agent_id,default_brain_id) VALUES (?,?,?,?,?)')
-      .run(name, p, String(req.body.prompt ?? DEFAULT_PROJECT_PROMPT).trim(), req.body.default_agent_id || null, req.body.default_brain_id || null);
-    res.json(db.prepare('SELECT * FROM projects WHERE id=?').get(r.lastInsertRowid));
+    const id = db.transaction(() => {
+      const r = db
+        .prepare('INSERT INTO projects (name,path,prompt,default_agent_id,default_brain_id) VALUES (?,?,?,?,?)')
+        .run(name, p, String(req.body.prompt ?? DEFAULT_PROJECT_PROMPT).trim(), req.body.default_agent_id || null, req.body.default_brain_id || null);
+      setProjectSkills(r.lastInsertRowid, req.body.skill_ids ?? []);
+      return r.lastInsertRowid;
+    })();
+    res.json(getProject(id));
   }),
 );
 app.put(
@@ -168,8 +203,11 @@ app.put(
     const cur = db.prepare('SELECT * FROM projects WHERE id=?').get(req.params.id);
     if (!cur) throw httpError(404, 'Project not found');
     const next = { ...cur, ...req.body };
-    db.prepare('UPDATE projects SET name=?, path=?, prompt=?, default_agent_id=?, default_brain_id=? WHERE id=?').run(next.name, next.path, String(next.prompt ?? '').trim(), next.default_agent_id || null, next.default_brain_id || null, cur.id);
-    res.json(db.prepare('SELECT * FROM projects WHERE id=?').get(cur.id));
+    db.transaction(() => {
+      db.prepare('UPDATE projects SET name=?, path=?, prompt=?, default_agent_id=?, default_brain_id=? WHERE id=?').run(next.name, next.path, String(next.prompt ?? '').trim(), next.default_agent_id || null, next.default_brain_id || null, cur.id);
+      if (req.body.skill_ids !== undefined) setProjectSkills(cur.id, req.body.skill_ids);
+    })();
+    res.json(getProject(cur.id));
   }),
 );
 app.delete(
@@ -369,13 +407,14 @@ const attachmentList = (attachments) => attachments.map((a) => `- ${a.path}`).jo
 const clip = (text, head = 800, tail = 1200) => (text.length <= head + tail ? text : `${text.slice(0, head)}\n[...]\n${text.slice(-tail)}`);
 
 /**
- * Role, task and history are sent once per session; project rules go with every message.
+ * Role, skills, task and history are sent once per session; project rules go with every message.
  * The user's request comes last, except CLI slash commands, which only work at the very start.
  */
-function buildPrompt(project, agent, task, userText, attachments, freshSession) {
+function buildPrompt(project, agent, skills, task, userText, attachments, freshSession) {
   const context = [];
   if (freshSession && agent) {
-    context.push(section('agent_role', `Your role: ${agent.name}`, agent.prompt, agent.skills && `Skills and guidelines:\n${agent.skills}`));
+    context.push(section('agent_role', `Your role: ${agent.name}`, agent.prompt, agent.skills && `Skills and guidelines:\n${agent.skills}`,
+      skills.length && `Technologies of this project. Where these are more specific than the guidelines above, follow these:\n\n${skills.map((s) => `# ${s.name}\n${s.content}`).join('\n\n')}`));
   }
   if (project.prompt) {
     context.push(section('project_rules', 'Follow these rules. If they conflict with the agent role, these rules win. If they conflict with what the user explicitly asks for, the user wins.', project.prompt));
@@ -404,9 +443,12 @@ function startRun(taskId, userText, attachments) {
   if (!brain) throw httpError(400, 'No AI brain selected for this task or project');
   const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(task.agent_id); // optional
 
+  const skills = agent ? skillsForRoles(project.id, agent.role) : [];
+  const skillKey = skills.map((s) => s.id).sort((a, b) => a - b).join(',');
+
   addMessage(taskId, 'user', userText, attachments);
-  const sameSession = task.session_id && task.session_brain_id === brain.id && task.session_agent_id === task.agent_id;
-  const prompt = buildPrompt(project, agent, task, userText, attachments, !sameSession);
+  const sameSession = task.session_id && task.session_brain_id === brain.id && task.session_agent_id === task.agent_id && task.session_skills === skillKey;
+  const prompt = buildPrompt(project, agent, skills, task, userText, attachments, !sameSession);
 
   const status = ['backlog', 'todo'].includes(task.status) ? 'in_progress' : task.status;
   db.prepare("UPDATE tasks SET agent_state='running', status=?, updated_at=datetime('now') WHERE id=?").run(status, taskId);
@@ -421,7 +463,7 @@ function startRun(taskId, userText, attachments) {
       files: attachments.map((a) => a.path),
     },
     {
-      onSession: (sid) => db.prepare('UPDATE tasks SET session_id=?, session_brain_id=?, session_agent_id=? WHERE id=?').run(sid, brain.id, task.agent_id, taskId),
+      onSession: (sid) => db.prepare('UPDATE tasks SET session_id=?, session_brain_id=?, session_agent_id=?, session_skills=? WHERE id=?').run(sid, brain.id, task.agent_id, skillKey, taskId),
       onMessage: (role, content) => addMessage(taskId, role, content),
       onDelta: (key, text) => broadcast('delta', { task_id: taskId, key, text }),
     },
@@ -467,7 +509,7 @@ app.post(
     const first = parseMessage(db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' ORDER BY id LIMIT 1").get(task.id));
     db.transaction(() => {
       db.prepare('DELETE FROM messages WHERE task_id=?').run(task.id);
-      db.prepare("UPDATE tasks SET session_id=NULL, session_brain_id=NULL, session_agent_id=NULL, status='in_progress' WHERE id=?").run(task.id);
+      db.prepare("UPDATE tasks SET session_id=NULL, session_brain_id=NULL, session_agent_id=NULL, session_skills='', status='in_progress' WHERE id=?").run(task.id);
     })();
     broadcast('task_reset', { id: task.id });
     startRun(task.id, first?.content || DEFAULT_REQUEST, first?.attachments || []);
