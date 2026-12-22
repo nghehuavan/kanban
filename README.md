@@ -12,7 +12,7 @@ npm start            # http://127.0.0.1:6789
 npm test
 ```
 
-Requires Node.js >= 18.17 and the CLIs you want to use (`claude`, `agy`) in your PATH, or their full paths set in **AI Agents**.
+Requires Node.js >= 22 and the CLIs you want to use (`claude`, `agy`) in your PATH, or their full paths set in **AI Agents**.
 
 ## How a task works
 
