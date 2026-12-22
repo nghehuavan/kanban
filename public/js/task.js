@@ -1,9 +1,9 @@
-// One task: a tab per step with its document and run log, the actions of the current step, and the message box
-import { S, STEPS, STEP_NAMES, byId, stateOf, run, reply, stop, next, sendBack, runLabel, nextLabel, defaultReturn } from './store.js';
+// One task: a tab per step with its document, conversation and log, the actions of the current step, and the message box
+import { S, STEPS, STEP_NAMES, byId, stateOf, run, reply, stop, next, sendBack, runLabel, defaultReturn } from './store.js';
 import { $, el, icon, api, autoGrow, md, withLoading, toast, askConfirm } from './ui.js';
 
 let task = null; // full task from GET /api/tasks/:id
-let viewed = 'plan'; // step shown in the panel
+let viewed = 'plan'; // step shown in the dialog
 let draft = null; // plan.md while it is being edited: { input, original, runCount }
 let seq = 0;
 export const isTaskOpen = () => !!task;
@@ -19,13 +19,16 @@ export async function openTask(id) {
   $('#task-title').value = task.title;
   $('#task-desc').value = task.description;
   $('#desc-box').open = !task.messages.length;
+  $('#log-box').open = false;
   $('#task-panel').classList.remove('hidden');
+  $('#task-dialog').focus();
   autoGrow($('#task-desc'));
   render();
 }
-/** Returns false when the user keeps editing the plan */
+/** Returns false when the user keeps editing the plan or the message */
 export async function closeTask(force = false) {
   if (!force && !await leaveDraft()) return false;
+  if (!force && hasMessage() && !await askConfirm('Discard the message you have not sent?', 'Discard')) return false;
   seq++;
   task = null;
   draft = null;
@@ -87,8 +90,8 @@ function render() {
     return el('button', { role: 'tab', class: `step-tab ${s.step === viewed ? 'is-active' : ''} ${s.step === task.step ? 'is-current' : ''}`, 'aria-selected': String(s.step === viewed), title: `${STEP_NAMES[s.step]}: ${state.label}`,
       onclick: () => view(s.step) }, STEP_NAMES[s.step], state.icon ? icon(state.icon, `c-${state.key}`) : null);
   }));
+  renderActions(); // first, because its height decides how far the log scrolls
   renderStep(task.steps.find((s) => s.step === viewed));
-  renderActions();
 }
 /** The Markdown document of a step, or the editor of plan.md */
 function renderDocument(row) {
@@ -121,19 +124,40 @@ function renderStep(row) {
   // A finished step can still carry a warning, e.g. a refused command
   const notes = row.state === 'done' ? messages.filter((m) => m.role === 'system') : [];
   $('#step-notes').replaceChildren(...notes.map((m) => el('p', {}, m.content)));
-  // The log opens by itself when there is no result to read yet, or something needs attention
-  $('#log-box').open = !row.result || row.state !== 'done' || !!row.stale;
-  $('#log-box').classList.toggle('hidden', !messages.length && row.state !== 'running');
-  $('#log').replaceChildren(...messages.map(renderMessage));
+  showMessages(messages.filter((m) => !notes.includes(m)));
   if (draft) return;
   const body = $('#task-body');
   body.scrollTop = ['running', 'waiting', 'error'].includes(row.state) ? body.scrollHeight : 0;
 }
 const mentions = (html) => html.replace(/(^|\s)@([\w./-]+)/g, '$1<span class="mention">@$2</span>');
+/** What the agent thinks and does on the way. The conversation has only the messages of the user, and the questions and results of the agent. */
+const isLog = (m) => m.role === 'tool' || (m.role === 'assistant' && !m.final);
+function showMessages(messages) {
+  $('#chat').replaceChildren(...messages.filter((m) => !isLog(m)).map(renderMessage));
+  $('#log').replaceChildren(...messages.filter(isLog).map(renderLogEntry));
+  showCounts();
+}
+function addMessage(m) {
+  if (isLog(m)) $('#log').append(renderLogEntry(m));
+  else $('#chat').append(renderMessage(m));
+  showCounts();
+}
+const renderLogEntry = (m) => (m.role === 'tool' ? el('div', { class: 'log-tool' }, m.content) : el('div', { class: 'md', html: md(m.content) }));
+/** Hide what is empty. The closed log still tells what the agent is doing. */
+function showCounts() {
+  const entries = $('#log').children;
+  const running = task.steps.find((s) => s.step === viewed).state === 'running';
+  $('#chat-box').classList.toggle('hidden', !$('#chat').childElementCount);
+  $('#log-box').classList.toggle('hidden', !entries.length && !running);
+  $('#log-count').textContent = entries.length || '';
+  $('#log-last').textContent = !running ? '' : entries.length ? entries[entries.length - 1].textContent.trim().slice(0, 200) : 'Starting…';
+}
 function renderMessage(m) {
   const node = el('div', { class: `msg ${m.role}`, 'data-id': m.id });
-  const text = el('div');
-  if (m.role === 'assistant') text.innerHTML = md(m.content);
+  const text = el('div', { class: m.role === 'assistant' ? 'md' : '' });
+  // The document is already shown above the conversation
+  if (m.role === 'assistant' && m.content === task.steps.find((s) => s.step === m.step)?.result) text.append(icon('file'), ` Wrote ${m.step}.md`);
+  else if (m.role === 'assistant') text.innerHTML = md(m.content);
   else text.textContent = m.content;
   if (m.role === 'user') text.innerHTML = mentions(text.innerHTML);
   node.append(text);
@@ -141,7 +165,7 @@ function renderMessage(m) {
     node.append(el('div', { class: 'atts' }, m.attachments.map((a) => el('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.isImage ? el('img', { src: a.url, alt: a.name }) : a.name))));
   }
   if (m.role === 'user' || m.role === 'assistant') {
-    node.append(el('div', { class: 'time' }, new Date(`${m.created_at.replace(' ', 'T')}Z`).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
+    node.prepend(el('div', { class: 'msg-head' }, el('b', {}, m.role === 'user' ? 'You' : 'Agent'), new Date(`${m.created_at.replace(' ', 'T')}Z`).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
       m.role === 'user' ? el('button', { class: 'link-button', title: 'Stop sending this message to the agents', onclick: () => api('DELETE', `/api/tasks/${m.task_id}/messages/${m.id}`).catch(() => {}) }, 'Remove') : null));
   }
   return node;
@@ -149,12 +173,14 @@ function renderMessage(m) {
 function renderActions() {
   const { actions: can } = task;
   const current = viewed === task.step || task.step === 'done';
-  $('#composer').classList.toggle('hidden', !!draft || !current || can.stop); // text can go with Run, Reply or Return
+  $('#composer').classList.toggle('hidden', !!draft || !current || can.stop); // text can also go with Run or Return
   $('#step-actions').replaceChildren(...(draft ? draftActions() : current ? stepActions(can) : [
     el('span', { class: 'muted' }, `This task is in ${STEP_NAMES[task.step]}.`), el('span', { class: 'spacer' }),
     el('button', { class: 'button is-small', onclick: () => view(task.step) }, `Go to ${STEP_NAMES[task.step]}`)]));
   $('#msg-input').placeholder = `${can.reply ? 'Answer the agent' : task.step === 'done' ? 'Why the task goes back'
     : task.state === 'idle' ? 'Optional instructions for this run' : 'Feedback for the next run'}… type @ to pick a file`;
+  autoGrow($('#msg-input')); // it has no height while it is hidden
+  $('#btn-send').classList.toggle('hidden', !can.reply && !can.run); // in Done, the text goes with Return
 }
 function stepActions(can) {
   const button = (label, name, cls, go) => {
@@ -163,13 +189,12 @@ function stepActions(can) {
   };
   const failed = task.state === 'done' && task.verdict === 'fail' && !task.stale;
   return [
-    can.returnTo.length ? returnControl(failed || task.step === 'done', button) : null,
+    moveControl('Return', can.returnTo, defaultReturn(task), 'back', failed || task.step === 'done', (to) => (body) => sendBack(task, to, body), button),
     el('span', { class: 'spacer' }),
     can.run ? agentControl() : null,
     can.stop ? button('Stop', 'stop', 'is-danger is-outlined', () => stop(task)) : null,
     can.run ? button(runLabel(task), 'play', can.next || can.reply || failed ? '' : 'is-link', (body) => run(task, body)) : null,
-    can.reply ? button('Reply', 'send', 'is-link', (body) => reply(task, body)) : null,
-    can.next ? button(nextLabel(task), 'next', 'is-link', () => next(task)) : null,
+    moveControl('Move', can.moveTo, can.moveTo[0], 'next', !!can.next, (to) => () => next(task, to), button),
   ].filter(Boolean);
 }
 /** AI agent of the current step: the one of the project, or another one for this task only */
@@ -177,23 +202,28 @@ function agentControl() {
   const { id, step } = task;
   const usual = byId(S.agents, byId(S.projects, task.project_id)?.steps[step].agent_id);
   const select = el('select', { 'aria-label': `AI agent for ${STEP_NAMES[step]}`, onchange: () => {
-    select.disabled = true; // the panel is drawn again when the server confirms
+    select.disabled = true; // the dialog is drawn again when the server confirms
     api('PUT', `/api/tasks/${id}/agent`, { step, agent_id: Number(select.value) || null }).catch(() => render());
   } }, el('option', { value: '' }, `${usual?.name ?? 'Project agent'} (project)`),
   S.agents.filter((b) => b.id !== usual?.id || b.id === task.agent_id).map((b) => el('option', { value: b.id, selected: b.id === task.agent_id }, b.name)));
   return el('div', { class: 'select is-small', title: 'AI agent for this step of this task' }, select);
 }
-/** "Return to Coding", with a choice when several earlier steps are possible */
-function returnControl(main, button) {
-  const { returnTo } = task.actions;
-  let to = defaultReturn(task);
-  const back = button(`Return to ${STEP_NAMES[to]}`, 'back', main ? 'is-link' : '', (body) => sendBack(task, to, body));
-  if (returnTo.length === 1) return back;
-  const select = el('select', { 'aria-label': 'Step to return to', onchange: () => {
-    to = select.value;
-    back.lastChild.textContent = `Return to ${STEP_NAMES[to]}`;
-  } }, STEPS.filter((s) => returnTo.includes(s)).map((s) => el('option', { value: s, selected: s === to }, STEP_NAMES[s])));
-  return el('div', { class: 'return-control' }, back, el('div', { class: 'select is-small' }, select));
+/** "Return to Coding" or "Move to Review", with a choice when several columns are possible. go(to) gives the action, main: it is the one to suggest */
+function moveControl(verb, targets, to, name, main, go, button) {
+  if (!targets.length) return null;
+  const label = () => `${verb} to ${STEP_NAMES[to]}`;
+  let move;
+  // Rebuilt for every choice, so the button always does what it says
+  const draw = () => {
+    const b = button(label(), name, main ? 'is-link' : '', go(to));
+    move?.replaceWith(b);
+    move = b;
+  };
+  draw();
+  if (targets.length === 1) return move;
+  const select = el('select', { 'aria-label': `Step to ${verb.toLowerCase()} to`, onchange: () => { to = select.value; draw(); } },
+    targets.map((s) => el('option', { value: s, selected: s === to }, STEP_NAMES[s])));
+  return el('div', { class: 'return-control' }, move, el('div', { class: 'select is-small' }, select));
 }
 /** Send an action. Those that take the message box use its text and files, and clear it when they succeed. */
 let busy = false;
@@ -207,19 +237,21 @@ async function submit(button, go) {
     if (sent && takesMessage) clearComposer();
   } catch { /* api() already showed the reason */ } finally {
     busy = false;
+    showSend();
   }
 }
-/** Ctrl/Cmd + Enter: answer when asked, otherwise run */
-function submitDefault() {
+const hasMessage = () => !!(input.value.trim() || attachments.length);
+const showSend = () => { $('#btn-send').disabled = busy || !hasMessage(); };
+/** The send button and Ctrl/Cmd + Enter: answer when asked, otherwise run with the message */
+function sendMessage() {
   const { reply: canReply, run: canRun } = task.actions;
-  if (canReply || canRun) submit(null, (body) => (canReply ? reply(task, body) : run(task, body)));
+  if (hasMessage() && (canReply || canRun)) submit($('#btn-send'), (body) => (canReply ? reply(task, body) : run(task, body)));
 }
 
 // ---------- Live updates ----------
 export function onEvent(type, payload) {
   if (!task) return;
   if (type === 'task_deleted' ? payload.id !== task.id : (type === 'task' ? payload.id : payload.task_id) !== task.id) return;
-  const log = $('#log');
   const body = $('#task-body');
   const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
   if (type === 'task') refresh().catch(() => {});
@@ -228,19 +260,20 @@ export function onEvent(type, payload) {
     if (task.messages.some((m) => m.id === payload.id)) return;
     task.messages.push(payload);
     if (payload.step !== viewed) return;
-    if (payload.role === 'assistant') log.querySelectorAll('.streaming').forEach((n) => n.remove());
-    $('#log-box').classList.remove('hidden');
-    log.append(renderMessage(payload));
+    if (payload.role === 'assistant') document.querySelectorAll('#log .streaming').forEach((n) => n.remove());
+    addMessage(payload);
   } else if (type === 'message_deleted') {
     task.messages = task.messages.filter((m) => m.id !== payload.id);
-    log.querySelector(`[data-id="${payload.id}"]`)?.remove();
+    $(`#chat [data-id="${payload.id}"]`)?.remove();
+    showCounts();
   } else if (type === 'log_cleared') {
-    task.messages = task.messages.filter((m) => m.step !== payload.step || m.role === 'user');
-    if (payload.step === viewed) log.replaceChildren(...task.messages.filter((m) => m.step === viewed).map(renderMessage));
+    task.messages = task.messages.filter((m) => m.step !== payload.step || m.role === 'user' || m.final);
+    if (payload.step === viewed) showMessages(task.messages.filter((m) => m.step === viewed));
   } else if (type === 'delta' && payload.step === viewed) {
-    let node = log.querySelector(`.streaming[data-key="${CSS.escape(payload.key)}"]`);
-    if (!node) { node = el('div', { class: 'msg assistant streaming', 'data-key': payload.key }); log.append(node); }
+    let node = $(`#log .streaming[data-key="${CSS.escape(payload.key)}"]`);
+    if (!node) { node = el('div', { class: 'md streaming', 'data-key': payload.key }); $('#log').append(node); }
     node.innerHTML = md(payload.text);
+    showCounts();
   }
   if (follow && !draft) body.scrollTop = body.scrollHeight;
 }
@@ -290,6 +323,7 @@ function renderAttachments() {
   $('#attach-list').replaceChildren(...attachments.map((a) => el('span', { class: 'tag is-medium' },
     a.isImage ? el('img', { src: a.url, alt: '' }) : icon('file'), a.name,
     el('button', { class: 'delete is-small', 'aria-label': `Remove ${a.name}`, onclick: () => { attachments = attachments.filter((x) => x !== a); renderAttachments(); } }))));
+  showSend();
 }
 $('#file-input').onchange = (e) => { uploadFiles([...e.target.files]); e.target.value = ''; };
 const panel = $('#task-panel');
@@ -312,8 +346,10 @@ input.addEventListener('paste', (e) => {
 
 // ---- File suggestions when typing @ ----
 const M = { items: [], index: 0, start: -1, timer: null };
+$('#btn-send').onclick = sendMessage;
 input.addEventListener('input', () => {
   autoGrow(input);
+  showSend();
   clearTimeout(M.timer);
   const pos = input.selectionStart;
   const m = input.value.slice(0, pos).match(/(^|\s)@([\w./-]*)$/);
@@ -336,13 +372,13 @@ function pickMention(i) {
   const insert = `@${M.items[i]} `;
   input.value = input.value.slice(0, M.start) + insert + input.value.slice(input.selectionStart);
   input.selectionStart = input.selectionEnd = M.start + insert.length;
-  autoGrow(input); hideMention(); input.focus();
+  autoGrow(input); showSend(); hideMention(); input.focus();
 }
 input.addEventListener('keydown', (e) => {
   const open = M.items.length > 0;
   const move = { ArrowDown: 1, ArrowUp: -1 }[e.key];
   if (open && move) { e.preventDefault(); M.index = (M.index + move + M.items.length) % M.items.length; renderMention(); }
-  else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (input.value.trim() || attachments.length) submitDefault(); }
+  else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendMessage(); }
   else if (open && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); pickMention(M.index); }
   else if (open && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); hideMention(); }
 });

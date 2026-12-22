@@ -161,17 +161,19 @@ function allow(taskId, expected, pick) {
   if (!allowed) throw httpError(409, 'This action is not available in the current state of the task');
   return { task, row, allowed };
 }
-const moveTo = (task, step) => db.prepare('UPDATE tasks SET step=?, position=? WHERE id=?').run(step, lastPosition(task.project_id, step), task.id);
+/** position: where the card was dropped. Without it: the end of the column. */
+const moveTo = (task, step, position) => db.prepare('UPDATE tasks SET step=?, position=? WHERE id=?').run(step, Number.isFinite(position) ? position : lastPosition(task.project_id, step), task.id);
 
-export function nextStep(taskId, { step }) {
-  const { task, allowed } = allow(taskId, step, (a) => a.next);
-  moveTo(task, allowed);
+/** Move on to a later column. Without `to`: to the next one, and only when the step succeeded. */
+export function nextStep(taskId, { step, to, position }) {
+  const { task, allowed } = allow(taskId, step, (a) => (to === undefined ? a.next : a.moveTo.includes(to) && to));
+  moveTo(task, allowed, position);
   return changed(taskId);
 }
 export function returnStep(taskId, { step, to, ...body }) {
   const { task, row } = allow(taskId, step, (a) => a.returnTo.includes(to));
   db.transaction(() => {
-    moveTo(task, to);
+    moveTo(task, to, body.position);
     // Coming back from a step that ran means the earlier work has to be done again.
     // Its report is passed on, unless it is outdated and was already handled.
     if (row?.state !== 'idle') setStep(taskId, to, { stale: 1, return_from: row && !row.stale ? task.step : null });
@@ -184,7 +186,9 @@ export function returnStep(taskId, { step, to, ...body }) {
 export function runStep(taskId, { step: expected, ...body }) {
   const { task, row } = allow(taskId, expected, (a) => a.run);
   return start(task, () => {
-    db.prepare("DELETE FROM messages WHERE task_id=? AND step=? AND role<>'user'").run(taskId, task.step);
+    // The conversation stays, without the log of the last run and its document, which the new run replaces
+    db.prepare("DELETE FROM messages WHERE task_id=? AND step=? AND role<>'user' AND final=0").run(taskId, task.step);
+    db.prepare("UPDATE messages SET content=? WHERE task_id=? AND step=? AND role='assistant' AND content=?").run(`Wrote ${documentName(task.step)} (earlier run)`, taskId, task.step, row.result);
     events.emit('log_cleared', { task_id: taskId, step: task.step });
     addInput(taskId, task.step, readInput(body));
     setStep(taskId, task.step, { run_count: row.run_count + 1, session_id: null });
@@ -239,11 +243,15 @@ function newSessionPrompt(task, project, { isRerun, log }) {
   const rows = findSteps(task.id);
   const index = STEPS.indexOf(task.step);
   const own = rows[index];
+  const earlier = rows.slice(0, index);
+  const names = (list) => list.map((r) => r.step);
   const inputs = db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' ORDER BY id").all(task.id).map(toMessage);
   return buildPrompt({
     project, task, step: task.step, isRerun, log,
     knowledge: stepKnowledge(project.id, task.step),
-    documents: rows.slice(0, index).filter((r) => r.result),
+    documents: earlier.filter((r) => r.result),
+    skipped: names(earlier.filter((r) => !r.result)),
+    outdated: names(earlier.filter((r) => r.result && r.stale)),
     returned: rows.find((r) => r.step === own.return_from && r.result),
     previous: own.result,
     inputs: inputs.filter((m) => STEPS.indexOf(m.step) <= index && !log.some((l) => l.id === m.id)),
@@ -255,6 +263,8 @@ function finish(taskId, step, { state, verdict, result, note }) {
   if (!findTask(taskId)) return; // deleted while running
   if (state === 'done') complete(taskId, step, verdict, result);
   else setStep(taskId, step, { state }); // the last document stays readable, but it does not unlock the task
+  // A stopped agent has not said anything final
+  if (state !== 'stopped') db.prepare("UPDATE messages SET final=1 WHERE id=(SELECT MAX(id) FROM messages WHERE task_id=? AND step=? AND role='assistant')").run(taskId, step);
   if (note) addMessage(taskId, step, state === 'error' ? 'error' : 'system', note);
   changed(taskId);
   events.emit('finished', { taskId, step, state, verdict, runCount: findStep(taskId, step).run_count });

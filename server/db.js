@@ -88,6 +88,7 @@ const SCHEMA = `
     content TEXT NOT NULL DEFAULT '',
     attachments TEXT NOT NULL DEFAULT '[]',
     reply_to TEXT,
+    final INTEGER NOT NULL DEFAULT 0,  -- 1: the question or result a run of the agent ended with. Its other messages belong to the log
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -101,6 +102,13 @@ function addMissingColumns() {
     const exists = db.pragma(`table_info(${table})`).some((c) => c.name === name);
     if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
+  if (db.pragma('table_info(messages)').some((c) => c.name === 'final')) return;
+  // Older messages do not say how a run ended: take the last one of the agent before the user wrote again
+  db.exec(`
+    ALTER TABLE messages ADD COLUMN final INTEGER NOT NULL DEFAULT 0;
+    UPDATE messages AS m SET final=1 WHERE role='assistant' AND COALESCE(
+      (SELECT n.role FROM messages n WHERE n.task_id=m.task_id AND n.step=m.step AND n.id>m.id AND n.role IN ('user','assistant') ORDER BY n.id LIMIT 1), 'user')='user';
+  `);
 }
 
 // ---------- Start ----------

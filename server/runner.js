@@ -99,10 +99,13 @@ const PARSERS = {
         if (s.step_type === 'agent_response') {
           if (s.text_delta) ev.text(s.text_delta, key);
           if (s.state === 'DONE') ev.textEnd(key);
-        } else if (s.step_type && s.step_type !== 'user_input' && !seen.has(key)) {
+        } else if (s.step_type && !['user_input', 'system_message'].includes(s.step_type) && !seen.has(key)) {
           seen.add(key);
-          ev.tool(`${s.step_type}${s.title ? `: ${s.title}` : ''}`);
-          if (/ask_(question|permission|custom_permission)/.test(s.step_type)) ev.ask();
+          const name = s.tool_name || s.step_type;
+          const { CommandLine, Path, ...others } = s.tool_info?.parameters ?? {};
+          const hint = s.title || CommandLine || Path || Object.values(others).find((v) => v && typeof v === 'string');
+          ev.tool(describeTool(name, { title: hint }));
+          if (/ask_(question|permission|custom_permission)/.test(name)) ev.ask();
         }
       } else if (o.event === 'result') {
         const r = o.result || {};

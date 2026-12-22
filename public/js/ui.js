@@ -85,17 +85,69 @@ export function toast(msg, cls = 'is-warning') {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
 }
 
-// Minimal Markdown
+// Minimal Markdown: headings, lists, tables, quotes, code. Everything is escaped first, so the text cannot add HTML of its own.
+const inline = (s) => s
+  .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+  .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+  .replace(/(^|\s)@([\w./\-]+)/g, '$1<span class="mention">@$2</span>');
+const LIST_ITEM = /^(\s*)([-*+]|(\d+)[.)]) +(.*)$/;
+/** The list that starts at line i, with the lists inside it. Returns [html, next line] */
+function mdList(lines, i) {
+  const [, indent, , number] = lines[i].match(LIST_ITEM);
+  const items = [];
+  while (i < lines.length) {
+    const m = lines[i].match(LIST_ITEM);
+    if (m && m[1].length > indent.length + 1) {
+      const [html, end] = mdList(lines, i);
+      items[items.length - 1] += html;
+      i = end;
+    } else if (m) {
+      if (m[1].length < indent.length || !m[3] !== !number) break;
+      items.push(inline(m[4]));
+      i++;
+    } else if (/^\s+\S/.test(lines[i])) { // a long item goes on
+      items[items.length - 1] += `<br>${inline(lines[i].trim())}`;
+      i++;
+    } else if (!lines[i].trim() && LIST_ITEM.test(lines[i + 1] ?? '')) i++;
+    else break;
+  }
+  const body = items.map((item) => `<li>${item}</li>`).join('');
+  return [number ? `<ol start="${number}">${body}</ol>` : `<ul>${body}</ul>`, i];
+}
+const cells = (line, tag) => `<tr>${line.trim().replace(/^\||\|$/g, '').split('|').map((c) => `<${tag}>${inline(c.trim())}</${tag}>`).join('')}</tr>`;
+function mdBlocks(text) {
+  const lines = text.split('\n');
+  const out = [];
+  let paragraph = [];
+  const flush = () => {
+    if (paragraph.length) out.push(`<p>${paragraph.map(inline).join('<br>')}</p>`);
+    paragraph = [];
+  };
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+    const heading = line.match(/^#{1,6} +(.+)$/);
+    const isTable = line.includes('|') && /^[\s|:-]*-[\s|:-]*$/.test(lines[i + 1] ?? '') && lines[i + 1].includes('|');
+    if (!line.trim() || heading || isTable || LIST_ITEM.test(line) || line.startsWith('&gt;')) flush();
+    if (heading) { out.push(`<p class="md-h">${inline(heading[1])}</p>`); i++; }
+    else if (isTable) {
+      const head = cells(line, 'th');
+      let body = '';
+      for (i += 2; i < lines.length && lines[i].includes('|'); i++) body += cells(lines[i], 'td');
+      out.push(`<div class="md-table"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`);
+    } else if (LIST_ITEM.test(line)) {
+      const [html, end] = mdList(lines, i);
+      out.push(html);
+      i = end;
+    } else if (line.startsWith('&gt;')) { out.push(`<blockquote>${inline(line.replace(/^&gt; ?/, ''))}</blockquote>`); i++; }
+    else { if (line.trim()) paragraph.push(line); i++; }
+  }
+  flush();
+  return out.join('');
+}
 export function md(text) {
-  const blocks = String(text).split(/```/);
-  return blocks.map((b, i) => {
+  return String(text).split(/```/).map((b, i) => {
     if (i % 2) { const nl = b.indexOf('\n'); return `<pre><code>${esc(nl >= 0 ? b.slice(nl + 1) : b)}</code></pre>`; }
-    return esc(b)
-      .replace(/^#{1,6} +(.+)$/gm, '<b class="md-h">$1</b>')
-      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
-      .replace(/(^|\s)@([\w./\-]+)/g, '$1<span class="mention">@$2</span>')
-      .split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
+    return mdBlocks(esc(b));
   }).join('');
 }
 

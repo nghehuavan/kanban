@@ -34,39 +34,47 @@
   </main>
 
   <!-- Task details -->
-  <div id="task-panel" class="drawer hidden">
-    <div class="drawer-head">
-      <input id="task-title" class="input title-input" aria-label="Task title" />
-      <button id="btn-task-del" class="button is-quiet is-del" title="Delete task" aria-label="Delete task"><span class="icon" data-icon="trash"></span></button>
-      <button class="button is-quiet" data-close="task-panel" title="Close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
-    </div>
-    <div id="step-tabs" role="tablist" aria-label="Steps"></div>
-    <div id="task-body">
-      <details id="desc-box">
-        <summary>Description</summary>
-        <textarea id="task-desc" class="textarea" rows="3" placeholder="Describe the task…" aria-label="Description"></textarea>
-      </details>
-      <div id="step-meta"></div>
-      <div id="step-notes"></div>
-      <div id="step-result"></div>
-      <details id="log-box">
-        <summary>Run log</summary>
-        <div id="log"></div>
-      </details>
-    </div>
-    <div id="composer">
-      <div id="mention-box" class="hidden"></div>
-      <div class="composer-box">
-        <div id="attach-list"></div>
-        <textarea id="msg-input" rows="2" aria-label="Message to the agent"></textarea>
-        <div class="composer-actions">
-          <label class="button is-small is-quiet"><span class="icon" data-icon="clip"></span><span>Attach</span><input id="file-input" type="file" multiple hidden /></label>
-          <span class="muted">Sent with Run, Reply or Return · Ctrl/⌘ + Enter</span>
-        </div>
+  <div id="task-panel" class="hidden">
+    <div class="task-backdrop" data-close="task-panel"></div>
+    <div id="task-dialog" role="dialog" aria-modal="true" aria-label="Task details" tabindex="-1">
+      <div class="task-head">
+        <input id="task-title" class="input title-input" aria-label="Task title" />
+        <button id="btn-task-del" class="button is-quiet is-del" title="Delete task" aria-label="Delete task"><span class="icon" data-icon="trash"></span></button>
+        <button class="button is-quiet" data-close="task-panel" title="Close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
       </div>
-      <div id="drop-overlay" class="hidden">Drop files here</div>
+      <div id="step-tabs" role="tablist" aria-label="Steps"></div>
+      <div id="task-body">
+        <details id="desc-box">
+          <summary>Description</summary>
+          <textarea id="task-desc" class="textarea" rows="3" placeholder="Describe the task…" aria-label="Description"></textarea>
+        </details>
+        <div id="step-meta"></div>
+        <div id="step-notes"></div>
+        <div id="step-result"></div>
+        <section id="chat-box" aria-labelledby="chat-title">
+          <h3 id="chat-title" class="label">Conversation</h3>
+          <div id="chat"></div>
+        </section>
+        <details id="log-box">
+          <summary><span>Log</span><span id="log-count"></span><span id="log-last"></span></summary>
+          <div id="log"></div>
+        </details>
+      </div>
+      <div id="composer">
+        <div id="mention-box" class="hidden"></div>
+        <div class="composer-box">
+          <div id="attach-list"></div>
+          <textarea id="msg-input" rows="2" aria-label="Message to the agent"></textarea>
+          <div class="composer-actions">
+            <label class="button is-small is-quiet"><span class="icon" data-icon="clip"></span><span>Attach</span><input id="file-input" type="file" multiple hidden /></label>
+            <span class="spacer"></span>
+            <button id="btn-send" class="button is-small is-link" type="button" title="Send to the agent (Ctrl/⌘ + Enter)" aria-label="Send to the agent"><span class="icon" data-icon="send"></span></button>
+          </div>
+        </div>
+        <div id="drop-overlay" class="hidden">Drop files here</div>
+      </div>
+      <div id="step-actions"></div>
     </div>
-    <div id="step-actions"></div>
   </div>
 
   <!-- Shared modal -->

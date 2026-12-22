@@ -75,7 +75,7 @@ public/
   js/ui.js             Icon, DOM helper, api(), dialog, Markdown tối giản
   js/store.js          Dữ liệu phía trình duyệt, nhãn trạng thái và lệnh gọi hành động
   js/board.js          Năm cột, thẻ, kéo thả, tạo task
-  js/task.js           Ngăn chi tiết task: tài liệu, sửa plan, log, ô nhập
+  js/task.js           Dialog chi tiết task: tài liệu, sửa plan, hội thoại, ô nhập
   js/projects.js       Danh sách và form project, form của bước, bộ chọn thư mục
   js/knowledge.js      Hộp thoại Knowledge của project
   js/settings.js       Trình sửa AI agent
@@ -267,26 +267,26 @@ Task có tiêu đề, mô tả, cột hiện tại (`step`) và thứ tự (`pos
 
 ### Hành động được phép
 
-| Tình huống | Run | Reply | Stop | Next | Return |
+| Tình huống | Run | Reply | Stop | Move | Return |
 | --- | :-: | :-: | :-: | :-: | :-: |
-| `idle` | ✓ | | | | ✓ |
+| `idle` | ✓ | | | ✓ | ✓ |
 | `running` | | | ✓ | | |
-| `waiting` | ✓ | ✓ | | | |
-| `done`, đạt | ✓ | | | ✓ | ✓ |
-| `done`, `fail` hoặc `stale` | ✓ | | | | ✓ |
-| `error`, `stopped` | ✓ | | | | |
+| `waiting` | ✓ | ✓ | | ✓ | ✓ |
+| `done`, đạt | ✓ | | | ✓ (gợi ý bước kế tiếp) | ✓ |
+| `done`, `fail` hoặc `stale` | ✓ | | | ✓ | ✓ |
+| `error`, `stopped` | ✓ | | | ✓ | ✓ |
 | Cột Done | | | | | ✓ |
 
-Return chọn được mọi bước đứng trước; Plan không có bước nào để quay về. Sau `error`, `stopped` hoặc `waiting`, task bị khóa tại chỗ tới khi có lượt chạy thành công.
+Người dùng chuyển task tự do, trừ khi agent đang chạy: Move chọn được mọi cột phía sau (kể cả Done), Return chọn được mọi bước đứng trước. `next` là bước kế tiếp mà giao diện gợi ý, chỉ có khi bước đã đạt. Khi chạy, agent được báo bước nào phía trước bị bỏ qua hoặc đã cũ (thẻ `earlier_steps`).
 
 Client gửi kèm `step` mà người dùng đang nhìn. Nếu task đã sang bước khác, server trả 409.
 
 ### Tác động của từng hành động
 
-- **Next:** đưa task xuống cuối cột kế tiếp.
+- **Move:** đưa task xuống cuối cột đã chọn, hoặc tới vị trí thả thẻ. Không đổi trạng thái và kết quả của bước nào.
 - **Return:** đưa task về bước đã chọn, kèm lời nhắn nếu có. Nếu bước đang rời khỏi đã từng chạy (khác `idle`) hoặc là cột Done, bước đích thành `stale = 1`. `return_from` ghi bước gửi trả để chuyển báo cáo của nó cho agent, trừ khi báo cáo đó đã cũ hoặc task quay về từ Done.
 - **Chạy xong (`done`):** ghi `result` và `verdict`, đặt `stale = 0`, xóa `return_from`. Mọi bước phía sau đã có kết quả thành `stale = 1`.
-- **Kết thúc khác:** chỉ đổi `state`. Kết quả hoàn chỉnh gần nhất vẫn đọc được nhưng không mở khóa task.
+- **Kết thúc khác:** chỉ đổi `state`. Kết quả hoàn chỉnh gần nhất vẫn đọc được.
 
 ### Tài liệu của bước
 
@@ -307,7 +307,7 @@ Chỉ `plan.md` sửa được bằng tay. Khi lưu:
 
 ### Tin nhắn
 
-`role`: `user`, `assistant`, `tool`, `system`, `error`. Tin nhắn `user` được giữ khi chạy lại và gửi tới các lượt sau. Các loại khác bị xóa khi bước chạy lại. Người dùng xóa được tin nhắn của mình khi agent không chạy.
+`role`: `user`, `assistant`, `tool`, `system`, `error`. Tin nhắn `user` được giữ khi chạy lại và gửi tới các lượt sau. Tin nhắn `assistant` cuối cùng của mỗi lượt (câu hỏi hoặc kết quả) có `final = 1` và cũng được giữ để đọc lại; lượt bị dừng thì không có. Riêng tin chứa tài liệu cũ được thay bằng một dòng ngắn. Các loại khác bị xóa khi bước chạy lại. Người dùng xóa được tin nhắn của mình khi agent không chạy.
 
 `reply_to` lưu câu hỏi mà tin nhắn trả lời, để lượt chạy sau vẫn hiểu câu trả lời.
 
@@ -317,7 +317,7 @@ Chỉ `plan.md` sửa được bằng tay. Khi lưu:
 
 1. Kiểm tra luật và chắc chắn task không có agent đang chạy. Kiểm tra thư mục project còn tồn tại.
 2. Chọn agent: agent riêng của task ở bước này, nếu không có thì agent của project.
-3. Trong một transaction: xóa log cũ (Run), lưu tin nhắn mới, tăng `run_count`, dựng prompt, đặt `state = running`, ghi tên agent.
+3. Trong một transaction: xóa log và thông báo cũ (Run), lưu tin nhắn mới, tăng `run_count`, dựng prompt, đặt `state = running`, ghi tên agent.
 4. Chạy CLI với `cwd` là thư mục project.
 5. Phát sự kiện khi có chữ, lệnh gọi tool hoặc id phiên.
 6. Khi CLI kết thúc, `decideOutcome` chọn trạng thái, server lưu và phát sự kiện `finished`.
@@ -346,12 +346,13 @@ Mỗi phần nằm trong một thẻ. Phần không có dữ liệu thì bỏ. M
 | 10 | `built_in_skills` | Skill có sẵn của bước, khi đang bật |
 | 11 | `task` | Tiêu đề, mô tả |
 | 12 | `document name="plan.md"`, `document name="coding.md"`… | Tài liệu của các bước trước |
-| 13 | `returned_work` | Báo cáo của bước đã trả task về |
-| 14 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
-| 15 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
-| 16 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
-| 17 | `attached_files` | Đường dẫn file đính kèm |
-| 18 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
+| 13 | `earlier_steps` | Các bước trước bị bỏ qua hoặc đã cũ |
+| 14 | `returned_work` | Báo cáo của bước đã trả task về |
+| 15 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
+| 16 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
+| 17 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
+| 18 | `attached_files` | Đường dẫn file đính kèm |
+| 19 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
 
 ### Quy ước dòng cuối
 
@@ -421,7 +422,7 @@ Mỗi dòng stdout là một JSON. Dòng không đọc được giữ lại đ�
 | --- | --- |
 | Có `conversation_id` (kể cả lồng trong `step_update` hoặc `result`) | Lưu id phiên |
 | `event: "step_update"`, `step_type: "agent_response"` | Nối `text_delta` theo `step_index`. `state: "DONE"` thì chốt tin nhắn |
-| `event: "step_update"`, loại khác `user_input` | Ghi một lần cho mỗi bước. `ask_question`, `ask_permission`, `ask_custom_permission` tính là đã hỏi |
+| `event: "step_update"`, loại khác `user_input` và `system_message` | Ghi `tên: gợi ý` một lần cho mỗi bước, tên lấy từ `tool_name`, gợi ý từ `tool_info.parameters`. `ask_question`, `ask_permission`, `ask_custom_permission` tính là đã hỏi |
 | `event: "result"` | `SUCCESS` là thành công. Trạng thái chứa `WAIT`, `INPUT`, `PERMISSION`, `QUESTION`, `REVIEW` là đang chờ. Còn lại là lỗi, lấy nội dung từ `result.error` nếu có |
 | `event: "error"` hoặc có `error` | Lỗi |
 
@@ -466,8 +467,8 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `PUT /api/tasks/:id/documents/plan.md` | `{ content, run_count }`. Sửa plan |
 | `POST /api/tasks/:id/run` | `{ step, content?, attachments? }` |
 | `POST /api/tasks/:id/reply` | `{ step, content, attachments? }` |
-| `POST /api/tasks/:id/next` | `{ step }` |
-| `POST /api/tasks/:id/return` | `{ step, to, content?, attachments? }` |
+| `POST /api/tasks/:id/next` | `{ step, to?, position? }`. Thiếu `to` thì sang bước kế tiếp, chỉ khi bước đã đạt |
+| `POST /api/tasks/:id/return` | `{ step, to, position?, content?, attachments? }` |
 | `POST /api/tasks/:id/stop` | Dừng agent |
 | `DELETE /api/tasks/:id/messages/:messageId` | Xóa tin nhắn của người dùng |
 | `POST /api/tasks/:id/uploads` | Multipart, trường `files`, tối đa 20 file, mỗi file 50 MB |
@@ -536,16 +537,16 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 └──────────┴──────────┴──────────┴──────────┴──────────┴──────────┘
 ```
 
-**Bảng.** Mỗi cột là một khung bo góc, viền trên mang màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Cột Plan đến Test có nút cài đặt ở đầu dòng tên cột, mở form của bước. Dưới tên cột là một dòng riêng có nhãn `Agent` và tên agent mặc định của bước. Thẻ hiện tiêu đề, `#id`, agent riêng của task nếu có, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả chỉ đổi thứ tự trong cùng cột: `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
+**Bảng.** Mỗi cột là một khung bo góc, viền trên mang màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Cột Plan đến Test có nút cài đặt ở đầu dòng tên cột, mở form của bước. Dưới tên cột là một dòng riêng có nhãn `Agent` và tên agent mặc định của bước. Thẻ hiện tiêu đề, `#id`, agent riêng của task nếu có, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả trong cùng cột đổi thứ tự, sang cột khác thì chuyển bước (Move hoặc Return, cùng luật với nút); thẻ đang chạy không rời cột được. `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
 
-**Ngăn chi tiết task** (bên phải, rộng tối đa 620px):
+**Dialog chi tiết task** (giữa màn hình, rộng tối đa 900px, cao tối đa 860px; đóng bằng nút ✕, phím Esc hoặc bấm ra nền, và hỏi lại khi còn tin nhắn chưa gửi):
 
 - Tiêu đề và mô tả sửa tại chỗ, lưu khi rời ô.
 - Bốn tab bước có icon trạng thái. Tab của bước khác chỉ để xem, kèm nút quay về bước hiện tại.
-- Trạng thái, tên agent, số lần chạy; tài liệu của bước; log chạy. Log tự mở khi chưa có kết quả hoặc cần chú ý.
+- Trạng thái, tên agent, số lần chạy; tài liệu của bước; phần **Conversation** luôn hiện, chỉ gồm tin của người dùng, câu hỏi và kết quả của agent (`final = 1`), và lỗi hoặc cảnh báo. Suy nghĩ giữa chừng và lệnh gọi tool nằm trong **Log**, mặc định đóng; khi đang chạy, dòng Log đóng vẫn hiện việc agent đang làm. Tin chứa tài liệu của bước chỉ hiện `Wrote <bước>.md`, vì tài liệu đã hiện phía trên.
 - Tài liệu có nút tải về. `plan.md` có nút Edit khi agent không chạy và task chưa Done. Bản nháp không bị mất khi có cập nhật trực tiếp; rời đi khi còn thay đổi thì hỏi lại.
 - Ô chọn agent cạnh nút Run, mặc định là `<tên> (project)`. Đổi là lưu ngay cho bước hiện tại của task.
-- Ô nhập gửi kèm Run, Reply hoặc Return. `Ctrl/⌘ + Enter` để trả lời hoặc chạy. Chỉ xóa ô nhập khi gửi thành công.
+- Ô nhập có nút gửi (chỉ có icon) và `Ctrl/⌘ + Enter`: trả lời khi agent đang hỏi, nếu không thì chạy bước kèm nội dung. Nút tắt khi chưa có nội dung, và ẩn ở Done. Nội dung cũng gửi kèm khi bấm Run hoặc Return. Chỉ xóa ô nhập khi gửi thành công.
 - Đính kèm bằng nút, kéo thả hoặc dán. Gõ `@` để gợi ý file.
 - Return mặc định về Coding nếu được, có ô chọn khi có nhiều bước.
 
@@ -619,7 +620,8 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 - [ ] Mọi dòng trong bảng hành động ở mục 7 đúng cả trên API; hành động sai trả 409.
 - [ ] Review `FAIL` rồi Return: Coding thành Outdated và prompt có `returned_work`.
 - [ ] Chạy lại Plan thành công làm các kết quả phía sau thành Outdated.
-- [ ] Lượt chạy lỗi giữ nguyên kết quả cũ nhưng không cho đi tiếp.
+- [ ] Lượt chạy lỗi giữ nguyên kết quả cũ.
+- [ ] Từ Coding chuyển thẳng sang Test hoặc Done được ở mọi trạng thái, trừ khi đang chạy (409). Prompt của Test khi đó nêu tài liệu còn thiếu.
 
 **Tài liệu**
 
@@ -630,7 +632,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 **Chạy agent**
 
 - [ ] Đổi agent trên task chỉ ảnh hưởng bước đó của task đó.
-- [ ] Chữ và lệnh gọi tool hiện trực tiếp trong log.
+- [ ] Chữ và lệnh gọi tool hiện trực tiếp trong Log. Khi lượt chạy kết thúc, câu hỏi hoặc kết quả chuyển sang Conversation.
 - [ ] Stop kết thúc cả tiến trình con.
 - [ ] `**RESULT: PASS**` được nhận. `RESULT: PASS` có chữ ở dòng sau thì là lỗi.
 - [ ] Reply tiếp tục đúng phiên. Đổi agent rồi Reply thì mở phiên mới kèm hội thoại.
@@ -647,7 +649,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ chưa có `rules`, `skills` và bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ chưa có `rules`, `skills` và bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS agents (
@@ -723,6 +725,7 @@ CREATE TABLE IF NOT EXISTS messages (
   content TEXT NOT NULL DEFAULT '',
   attachments TEXT NOT NULL DEFAULT '[]',
   reply_to TEXT,
+  final INTEGER NOT NULL DEFAULT 0,  -- 1: the question or result a run of the agent ended with. Its other messages belong to the log
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -746,23 +749,17 @@ export const documentName = (step) => `${step}.md`;
 // ---------- What a task may do ----------
 /**
  * Allowed actions for a task in the column `step`. `row` is the state of that step (absent for Done).
- * A step that ended in an error, was stopped or needs input locks the task until a run succeeds.
+ * The user may move a task to any column unless its agent is running: moveTo lists the later ones, returnTo the earlier ones.
+ * next is the column to suggest: only a step that succeeded has one.
  */
 export function actionsFor(step, row) {
-  const actions = { run: false, reply: false, stop: false, next: null, returnTo: [] };
+  const actions = { run: false, reply: false, stop: false, next: null, moveTo: [], returnTo: [] };
   const index = COLUMNS.indexOf(step);
-  const returnTo = COLUMNS.slice(0, index);
-  if (step === 'done') return { ...actions, returnTo };
-  switch (row.state) {
-    case 'running': return { ...actions, stop: true };
-    case 'waiting': return { ...actions, run: true, reply: true };
-    case 'idle': return { ...actions, run: true, returnTo };
-    case 'done': {
-      const passed = !row.stale && (!hasVerdict(step) || row.verdict === 'pass');
-      return { ...actions, run: true, returnTo, next: passed ? COLUMNS[index + 1] : null };
-    }
-    default: return { ...actions, run: true }; // error, stopped
-  }
+  if (row?.state === 'running') return { ...actions, stop: true };
+  const free = { ...actions, moveTo: COLUMNS.slice(index + 1), returnTo: COLUMNS.slice(0, index) };
+  if (step === 'done') return free;
+  const passed = row.state === 'done' && !row.stale && (!hasVerdict(step) || row.verdict === 'pass');
+  return { ...free, run: true, reply: row.state === 'waiting', next: passed ? COLUMNS[index + 1] : null };
 }
 
 // ---------- What an agent is told ----------
@@ -818,11 +815,12 @@ const ending = (step) => [
 /**
  * Prompt of a new session.
  * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
+ * skipped, outdated: earlier steps without a document, and those whose document is older than the work before it;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
  * project: with its own prompt, rules and skills, and those of each step, where built_in_skills says whether to send the built-in ones;
  * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
-export function buildPrompt({ project, step, task, knowledge = [], documents, returned, previous, isRerun, inputs, files, log }) {
+export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log }) {
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task. Where the rules, prompts, knowledge and skills below disagree, the section that comes first wins. user_input wins over all of them.'),
@@ -837,6 +835,9 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, re
     own.built_in_skills && section('built_in_skills', 'General practices for this step. Use the parts that fit the size and kind of this task.', BUILT_IN_SKILLS[step]),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),
+    (skipped.length || outdated.length) && section('earlier_steps', 'The user moved the task on without them:',
+      skipped.length && `- Skipped, so there is no document: ${skipped.map(documentName).join(', ')}. Work from the task and the real files instead, and do not ask for it.`,
+      outdated.length && `- Outdated, so check it against the real files: ${outdated.map(documentName).join(', ')}`),
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
     isRerun && section('previous_run', 'This step ran before. An earlier run may have left changes in the files, so check their current state and continue from there.', previous && `The last complete ${documentName(step)}:\n${previous}`),
     log.length && section('conversation', 'The conversation of this step so far:', log.map((m) => `[${m.role}] ${m.content}`).join('\n\n')),

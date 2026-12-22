@@ -21,23 +21,24 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 
 1. **Add task** in the Plan column. Nothing runs yet.
 2. Press **Run Plan**. When the agent finishes, read `plan.md`, and correct it if needed.
-3. Press **Move to Coding**, then **Run Coding**, and so on until Done.
+3. Press **Move to Coding**, then **Run Coding**, and so on until Done. You can also move a task to any other column, e.g. from Coding straight to Test or Done, unless its agent is running: drag its card, or use **Move to** in the task.
 
 | The step is… | You can |
 | --- | --- |
-| Not started | Run it, or return to an earlier step |
+| Not started | Run it |
 | Running | Stop it |
-| Has Q/A | Reply, or run it again |
-| Finished (Plan, Coding) / Passed (Review, Test) | Move to the next step, run again, or return |
-| Failed (Review, Test) | Return to Coding or another earlier step, or run again |
-| Error or Stopped | Run it again. The task stays locked until a run succeeds |
+| Has Q/A | Answer in the message box and press the send button, or run it again |
+| Finished (Plan, Coding) / Passed (Review, Test) | Move to the next step, or run again |
+| Failed (Review, Test) | Return to Coding, or run again |
+| Error or Stopped | Run it again |
 | Outdated | Run it again, because an earlier step has changed since |
 
+- These are the usual actions. In every state but Running, **Move to** and **Return to** in the task also reach any other column. The agent of a later step is told which earlier steps were skipped or are outdated.
 - Passed and Failed exist only in Review and Test.
-- Each step keeps one Markdown document. A new run replaces it only when it finishes; after an error the old document stays readable but does not unlock the task.
+- Each step keeps one Markdown document. A new run replaces it only when it finishes; after an error the old document stays readable.
 - The next agents receive the complete documents of the earlier steps, your messages and your attachments.
-- Your messages are kept when a step runs again. Press **Remove** on one to stop sending it.
-- Dragging a card only changes its order inside the column.
+- The conversation with the agent is kept when a step runs again; its log starts over. **Conversation** has your messages and the questions and results of the agent; what it thinks and does on the way is in **Log**, which is closed until you open it. The next run receives your messages. Press **Remove** on one to stop sending it.
+- Drag a card inside its column to change the order, or to another column to move the task there. A running task cannot leave its column.
 
 ## Step documents
 
@@ -98,7 +99,7 @@ An agent can study the project folder and describe it for the other agents:
 
 Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on an agent is on by default for new agents:
 
-- **Off**: the CLI's own settings decide. Coding and Test may be refused when they edit files or run commands; the run log says what was refused.
+- **Off**: the CLI's own settings decide. Coding and Test may be refused when they edit files or run commands; the conversation says what was refused.
 - **On**: every step using that agent works without any permission check. To limit it, turn it off, or create two agents and use the approved one only for the steps that need it.
 - **On, but your organization forbids skipping the checks**: Claude may still edit files in the project, except those the policy protects. Commands may be refused; allow the ones a step needs in the extra arguments, e.g. `--allowedTools "Bash(npm test *)"`.
 
@@ -138,7 +139,7 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/ui.js           Icons, DOM helpers, API calls, dialogs
   js/store.js        Data of the page, task states and actions
   js/board.js        Columns and cards
-  js/task.js         Task panel: documents, plan editor, run log, message box
+  js/task.js         Task dialog: documents, plan editor, conversation, message box
   js/projects.js     Project list and form, step settings, folder picker
   js/knowledge.js    Knowledge dialog of a project
   js/settings.js     AI Agents editor

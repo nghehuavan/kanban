@@ -1,5 +1,5 @@
-// The five columns. Cards move between columns only with the buttons; dragging sorts one column.
-import { S, STEP_NAMES, currentProject, byId, mainAction, stateOf } from './store.js';
+// The five columns. Dragging a card sorts its column or moves the task to another one.
+import { S, STEP_NAMES, currentProject, byId, mainAction, next, sendBack, stateOf } from './store.js';
 import { $, el, icon, api, field, autoGrow, withLoading, openModal, closeModal, requiredField, cancelButton } from './ui.js';
 import { openTask } from './task.js';
 import { openStep } from './projects.js';
@@ -33,9 +33,9 @@ function renderColumn({ step, icon: name, color }, project) {
     el('div', { class: 'col-agent' }, step === 'done' ? null : [icon('agent'), el('span', { class: 'muted' }, 'Agent'), el('span', { class: 'col-agent-name', title: agent }, agent)]),
     cards);
   column.style.setProperty('--col-color', color);
-  column.addEventListener('dragover', (e) => { if (dragged?.step !== step) return; e.preventDefault(); placeMarker(cards, e.clientY); });
+  column.addEventListener('dragover', (e) => { if (!canDrop(step)) return; e.preventDefault(); placeMarker(cards, e.clientY); });
   column.addEventListener('dragleave', (e) => { if (!column.contains(e.relatedTarget)) removeMarker(); });
-  column.addEventListener('drop', (e) => { if (dragged?.step !== step) return; e.preventDefault(); sortTask(cards, e.clientY); });
+  column.addEventListener('drop', (e) => { if (!canDrop(step)) return; e.preventDefault(); dropTask(cards, e.clientY, step).catch(() => {}); }); // api() already showed the reason
   return column;
 }
 function renderCard(t) {
@@ -56,7 +56,9 @@ function renderCard(t) {
   return card;
 }
 
-// ---- Sorting inside a column ----
+// ---- Dragging: inside a column, or to another one ----
+/** A running task can only be sorted */
+const canDrop = (step) => !!dragged && (dragged.step === step || dragged.actions.moveTo.includes(step) || dragged.actions.returnTo.includes(step));
 const others = (cards) => [...cards.querySelectorAll('.card:not(.dragging)')];
 const cardAfter = (cards, y) => others(cards).find((c) => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
 function placeMarker(cards, y) {
@@ -64,15 +66,21 @@ function placeMarker(cards, y) {
   cards.insertBefore(el('div', { class: 'drop-marker', id: 'drop-marker' }), cardAfter(cards, y) || null);
 }
 function removeMarker() { $('#drop-marker')?.remove(); }
-async function sortTask(cards, y) {
+async function dropTask(cards, y, step) {
   removeMarker();
   const task = dragged;
+  dragged = null; // dragend may not come when the board is drawn again
   const siblings = others(cards).map((c) => S.tasks.get(Number(c.dataset.id)));
   const after = cardAfter(cards, y);
   const i = after ? siblings.findIndex((s) => s.id === Number(after.dataset.id)) : siblings.length;
   const before = siblings[i - 1]?.position, behind = siblings[i]?.position;
-  if (before === undefined && behind === undefined) return;
-  task.position = before === undefined ? behind - 1 : behind === undefined ? before + 1 : (before + behind) / 2;
+  const position = before === undefined ? (behind === undefined ? undefined : behind - 1) : behind === undefined ? before + 1 : (before + behind) / 2;
+  if (task.step !== step) { // the card moves when the server confirms
+    await (task.actions.moveTo.includes(step) ? next(task, step, position) : sendBack(task, step, { position }));
+    return;
+  }
+  if (position === undefined) return;
+  task.position = position;
   renderBoard(); // show it before the server answers
   await api('PUT', `/api/tasks/${task.id}`, { position: task.position });
 }

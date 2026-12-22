@@ -41,7 +41,7 @@ export async function run(task, body) {
 }
 export const reply = (task, body) => post(task, 'reply', body);
 export const stop = (task) => post(task, 'stop');
-export const next = (task) => post(task, 'next');
+export const next = (task, to, position) => post(task, 'next', { to, position });
 export const sendBack = (task, to, body) => post(task, 'return', { to, ...body });
 
 export const runLabel = (task) => (task.state === 'idle' ? `Run ${STEP_NAMES[task.step]}` : 'Run again');
@@ -53,7 +53,7 @@ export const defaultReturn = (task) => (task.actions.returnTo.includes('coding')
 export function mainAction(task) {
   const { actions } = task;
   if (actions.stop) return { label: 'Stop', icon: 'stop', cls: 'is-danger is-outlined', go: () => stop(task) };
-  if (actions.reply) return null; // answered in the task panel
+  if (actions.reply) return null; // answered in the task dialog
   if (actions.next) return { label: nextLabel(task), icon: 'next', cls: 'is-link', go: () => next(task) };
   if (task.state === 'done' && task.verdict === 'fail' && !task.stale) return { label: `Return to ${STEP_NAMES[defaultReturn(task)]}`, icon: 'back', cls: 'is-warning is-outlined', go: () => sendBack(task, defaultReturn(task)) };
   if (actions.run) return { label: runLabel(task), icon: 'play', cls: '', go: () => run(task) };

@@ -12,23 +12,17 @@ export const documentName = (step) => `${step}.md`;
 // ---------- What a task may do ----------
 /**
  * Allowed actions for a task in the column `step`. `row` is the state of that step (absent for Done).
- * A step that ended in an error, was stopped or needs input locks the task until a run succeeds.
+ * The user may move a task to any column unless its agent is running: moveTo lists the later ones, returnTo the earlier ones.
+ * next is the column to suggest: only a step that succeeded has one.
  */
 export function actionsFor(step, row) {
-  const actions = { run: false, reply: false, stop: false, next: null, returnTo: [] };
+  const actions = { run: false, reply: false, stop: false, next: null, moveTo: [], returnTo: [] };
   const index = COLUMNS.indexOf(step);
-  const returnTo = COLUMNS.slice(0, index);
-  if (step === 'done') return { ...actions, returnTo };
-  switch (row.state) {
-    case 'running': return { ...actions, stop: true };
-    case 'waiting': return { ...actions, run: true, reply: true };
-    case 'idle': return { ...actions, run: true, returnTo };
-    case 'done': {
-      const passed = !row.stale && (!hasVerdict(step) || row.verdict === 'pass');
-      return { ...actions, run: true, returnTo, next: passed ? COLUMNS[index + 1] : null };
-    }
-    default: return { ...actions, run: true }; // error, stopped
-  }
+  if (row?.state === 'running') return { ...actions, stop: true };
+  const free = { ...actions, moveTo: COLUMNS.slice(index + 1), returnTo: COLUMNS.slice(0, index) };
+  if (step === 'done') return free;
+  const passed = row.state === 'done' && !row.stale && (!hasVerdict(step) || row.verdict === 'pass');
+  return { ...free, run: true, reply: row.state === 'waiting', next: passed ? COLUMNS[index + 1] : null };
 }
 
 // ---------- What an agent is told ----------
@@ -84,11 +78,12 @@ const ending = (step) => [
 /**
  * Prompt of a new session.
  * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
+ * skipped, outdated: earlier steps without a document, and those whose document is older than the work before it;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
  * project: with its own prompt, rules and skills, and those of each step, where built_in_skills says whether to send the built-in ones;
  * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
-export function buildPrompt({ project, step, task, knowledge = [], documents, returned, previous, isRerun, inputs, files, log }) {
+export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log }) {
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task. Where the rules, prompts, knowledge and skills below disagree, the section that comes first wins. user_input wins over all of them.'),
@@ -103,6 +98,9 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, re
     own.built_in_skills && section('built_in_skills', 'General practices for this step. Use the parts that fit the size and kind of this task.', BUILT_IN_SKILLS[step]),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),
+    (skipped.length || outdated.length) && section('earlier_steps', 'The user moved the task on without them:',
+      skipped.length && `- Skipped, so there is no document: ${skipped.map(documentName).join(', ')}. Work from the task and the real files instead, and do not ask for it.`,
+      outdated.length && `- Outdated, so check it against the real files: ${outdated.map(documentName).join(', ')}`),
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
     isRerun && section('previous_run', 'This step ran before. An earlier run may have left changes in the files, so check their current state and continue from there.', previous && `The last complete ${documentName(step)}:\n${previous}`),
     log.length && section('conversation', 'The conversation of this step so far:', log.map((m) => `[${m.role}] ${m.content}`).join('\n\n')),
