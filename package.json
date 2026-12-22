@@ -1,7 +1,7 @@
 {
   "name": "ai-kanban",
-  "version": "1.0.0",
-  "description": "Kanban board for orchestrating AI agent CLIs (Claude, Antigravity, OpenCode)",
+  "version": "2.0.0",
+  "description": "Kanban board for orchestrating AI agent CLIs (Claude, Antigravity) through Plan, Coding, Review and Test",
   "type": "module",
   "main": "server/index.js",
   "scripts": {

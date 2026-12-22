@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AI Kanban</title>
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/vendor/bulma/bulma.min.css" />
   <link rel="stylesheet" href="/style.css" />
 </head>
@@ -26,8 +27,6 @@
         <div id="project-path" class="muted"></div>
       </div>
       <div class="header-actions">
-        <span class="header-meta" title="Default agent for new tasks"><span class="icon" data-icon="robot"></span><span class="muted">Agent</span><span id="project-agent"></span></span>
-        <span class="header-meta" title="Default brain for new tasks"><span class="icon" data-icon="brain"></span><span class="muted">Brain</span><span id="project-brain"></span></span>
         <button id="btn-project-settings" class="button is-quiet" title="Project settings"><span class="icon" data-icon="settings"></span><span>Settings</span></button>
       </div>
     </header>
@@ -42,44 +41,33 @@
       <button id="btn-task-del" class="button is-quiet is-del" title="Delete task" aria-label="Delete task"><span class="icon" data-icon="trash"></span></button>
       <button class="button is-quiet" data-close="task-panel" title="Close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
     </div>
-    <div class="drawer-info">
-      <div class="form-grid is-three">
-        <div class="field">
-          <label class="label" for="task-status">Status</label>
-          <div class="select is-fullwidth"><select id="task-status"></select></div>
-        </div>
-        <div class="field">
-          <label class="label" for="task-agent">Agent</label>
-          <div class="select is-fullwidth"><select id="task-agent"></select></div>
-        </div>
-        <div class="field">
-          <label class="label" for="task-brain">Brain</label>
-          <div class="select is-fullwidth"><select id="task-brain"></select></div>
-        </div>
-      </div>
+    <div id="step-tabs" role="tablist" aria-label="Steps"></div>
+    <div id="task-body">
       <details id="desc-box">
         <summary>Description</summary>
         <textarea id="task-desc" class="textarea" rows="3" placeholder="Describe the task…" aria-label="Description"></textarea>
       </details>
+      <div id="step-meta"></div>
+      <div id="step-notes"></div>
+      <div id="step-result"></div>
+      <details id="log-box">
+        <summary>Run log</summary>
+        <div id="log"></div>
+      </details>
     </div>
-    <div id="chat"></div>
     <div id="composer">
       <div id="mention-box" class="hidden"></div>
       <div class="composer-box">
         <div id="attach-list"></div>
-        <textarea id="msg-input" rows="2" placeholder="Message the agent… type @ to pick a file" aria-label="Message to agent"></textarea>
+        <textarea id="msg-input" rows="2" aria-label="Message to the agent"></textarea>
         <div class="composer-actions">
           <label class="button is-small is-quiet"><span class="icon" data-icon="clip"></span><span>Attach</span><input id="file-input" type="file" multiple hidden /></label>
-          <span id="task-state" class="tag"></span>
-          <span class="spacer"></span>
-          <button id="btn-restart" class="button is-small is-quiet" title="Clear the conversation and start this task over"><span class="icon" data-icon="restart"></span><span>Restart task</span></button>
-          <button id="btn-stop" class="button is-small is-danger is-outlined hidden"><span class="icon" data-icon="stop"></span><span>Stop</span></button>
-          <button id="btn-send" class="button is-small is-link"><span class="icon" data-icon="send"></span><span>Send</span></button>
+          <span class="muted">Sent with Run, Reply or Return · Ctrl/⌘ + Enter</span>
         </div>
       </div>
-      <p class="help">Drop files or paste images to attach · Ctrl/⌘ + Enter to send</p>
       <div id="drop-overlay" class="hidden">Drop files here</div>
     </div>
+    <div id="step-actions"></div>
   </div>
 
   <!-- Shared modal -->

@@ -1,0 +1,96 @@
+// The five columns. Cards move between columns only with the buttons; dragging sorts one column.
+import { S, STEP_NAMES, currentProject, byId } from './state.js';
+import { $, el, icon, api, field, autoGrow, withLoading, openModal, closeModal, requiredField, cancelButton } from './ui.js';
+import { mainAction, stateOf } from './actions.js';
+import { openTask } from './task-panel.js';
+
+const COLUMNS = [
+  { step: 'plan', icon: 'list', color: '#5b9dff' },
+  { step: 'coding', icon: 'code', color: '#ffb547' },
+  { step: 'review', icon: 'eye', color: '#b98aff' },
+  { step: 'test', icon: 'flask', color: '#4cc9c0' },
+  { step: 'done', icon: 'check', color: '#4fd18b' },
+];
+let dragged = null;
+
+export function renderBoard() {
+  const project = currentProject();
+  if (!project) return;
+  const scroll = [...document.querySelectorAll('.cards')].map((c) => c.scrollTop);
+  $('#board').replaceChildren(...COLUMNS.map((col) => renderColumn(col, project)));
+  document.querySelectorAll('.cards').forEach((c, i) => { c.scrollTop = scroll[i] || 0; });
+}
+function renderColumn({ step, icon: name, color }, project) {
+  const tasks = [...S.tasks.values()].filter((t) => t.step === step).sort((a, b) => a.position - b.position || a.id - b.id);
+  const cards = el('div', { class: 'cards' }, tasks.map(renderCard));
+  const agent = byId(S.agents, project.agents[step]);
+  const column = el('div', { class: 'kanban-col' },
+    el('div', { class: 'col-head' }, icon(name), STEP_NAMES[step], el('span', { class: 'tag is-rounded' }, tasks.length),
+      step === 'plan' ? el('button', { class: 'button is-small is-quiet add', onclick: newTask }, icon('plus'), el('span', {}, 'Add task')) : null),
+    el('div', { class: 'col-agent muted' }, agent ? `${agent.name} · ${byId(S.brains, agent.brain_id)?.name}` : ''),
+    cards);
+  column.style.setProperty('--col-color', color);
+  column.addEventListener('dragover', (e) => { if (dragged?.step !== step) return; e.preventDefault(); placeMarker(cards, e.clientY); });
+  column.addEventListener('dragleave', (e) => { if (!column.contains(e.relatedTarget)) removeMarker(); });
+  column.addEventListener('drop', (e) => { if (dragged?.step !== step) return; e.preventDefault(); sortTask(cards, e.clientY); });
+  return column;
+}
+function renderCard(t) {
+  const state = stateOf(t);
+  const action = mainAction(t);
+  const button = action && el('button', { class: `button is-small ${action.cls}`, onclick: (e) => {
+    e.stopPropagation();
+    withLoading(button, action.go).catch(() => {}); // api() already showed the reason
+  } }, icon(action.icon), el('span', {}, action.label));
+  const card = el('div', { class: `card is-${t.step === 'done' ? 'idle' : state.key}`, draggable: 'true', tabindex: '0', 'data-id': t.id, onclick: () => openTask(t.id),
+    onkeydown: (e) => { if (e.key === 'Enter' && e.target === card) openTask(t.id); } },
+    el('div', { class: 'card-line' }, el('span', { class: 'name' }, t.title), el('span', { class: 'muted' }, `#${t.id}`)),
+    t.step === 'done' ? null : el('div', { class: 'card-foot' },
+      el('span', { class: `state c-${state.key}` }, state.icon ? icon(state.icon) : null, state.label), button));
+  card.addEventListener('dragstart', (e) => { dragged = t; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.id); });
+  card.addEventListener('dragend', () => { dragged = null; card.classList.remove('dragging'); removeMarker(); });
+  return card;
+}
+
+// ---- Sorting inside a column ----
+const others = (cards) => [...cards.querySelectorAll('.card:not(.dragging)')];
+const cardAfter = (cards, y) => others(cards).find((c) => { const r = c.getBoundingClientRect(); return y < r.top + r.height / 2; });
+function placeMarker(cards, y) {
+  removeMarker();
+  cards.insertBefore(el('div', { class: 'drop-marker', id: 'drop-marker' }), cardAfter(cards, y) || null);
+}
+function removeMarker() { $('#drop-marker')?.remove(); }
+async function sortTask(cards, y) {
+  removeMarker();
+  const task = dragged;
+  const siblings = others(cards).map((c) => S.tasks.get(Number(c.dataset.id)));
+  const after = cardAfter(cards, y);
+  const i = after ? siblings.findIndex((s) => s.id === Number(after.dataset.id)) : siblings.length;
+  const before = siblings[i - 1]?.position, behind = siblings[i]?.position;
+  if (before === undefined && behind === undefined) return;
+  task.position = before === undefined ? behind - 1 : behind === undefined ? before + 1 : (before + behind) / 2;
+  renderBoard(); // show it before the server answers
+  await api('PUT', `/api/tasks/${task.id}`, { position: task.position });
+}
+
+function newTask() {
+  const title = el('input', { placeholder: 'e.g. Add login feature' });
+  const desc = el('textarea', { rows: 7, placeholder: 'Describe the requirements, scope and expected result…' });
+  const titleField = requiredField('Title', title, 'Title is required');
+  const submit = el('button', { class: 'button is-link', type: 'submit', form: 'task-form' }, 'Create task');
+  desc.oninput = () => autoGrow(desc);
+  const form = el('form', { id: 'task-form', class: 'form-stack', novalidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    if (submit.disabled || !titleField.validate()) return;
+    withLoading(submit, async () => {
+      const task = await api('POST', '/api/tasks', { project_id: S.projectId, title: title.value, description: desc.value });
+      if (form.isConnected) closeModal();
+      openTask(task.id);
+    }).catch(() => {});
+  } },
+    titleField.node, field('Description', desc),
+    el('div', { class: 'hint' }, icon('info'), 'The task starts in Plan. Nothing runs until you press Run.'));
+  desc.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } });
+  openModal('New task', [form], [cancelButton(), submit], { guard: () => !!(title.value.trim() || desc.value.trim()) });
+  title.focus();
+}

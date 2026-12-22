@@ -1,83 +1,90 @@
 # AI Kanban
 
-A Node.js Kanban board for assigning tasks to AI agent CLIs (Claude CLI, Antigravity CLI) and chatting with the agent inside each task.
+A Kanban board where every task goes through **Plan → Coding → Review → Test → Done**. Each step has its own AI agent (Claude CLI or Antigravity CLI), and you decide when to run a step and when to move on.
 
 ## Getting started
 
 ```bash
 npm install
 npm start            # http://127.0.0.1:6789
-# PORT=4000 npm start          change the port
+# PORT=4000 npm start               change the port
 # KANBAN_DATA_DIR=/path npm start   change where data is stored
+npm test
 ```
 
-Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PATH, or their absolute paths set in **AI Brains**.
+Requires Node.js >= 18 and the CLIs you want to use (`claude`, `agy`) in your PATH, or their full paths set in **AI Brains**.
 
-## Features
+## How a task works
 
-| Feature | How to use |
+1. **Add task** in the Plan column. Nothing runs yet.
+2. Press **Run Plan**. When the agent finishes, read its final result.
+3. Press **Move to Coding**, then **Run Coding**, and so on until Done.
+
+| The step is… | You can |
 | --- | --- |
-| AI Agents | Who does the work: name, one or more roles (Front-End, Back-End, Mobile, or none), prompt and base skills. **FE Dev**, **BE Dev**, **Mobile Dev** and **FullStack Dev** are included. Prompt and skills are sent when a conversation starts |
-| Skills | What an agent should know about a technology: frameworks, languages, databases and mobile platforms. 28 are included. Edit them, reset them to the original, or add your own |
-| Project technologies | Chosen in **Add project** or **Settings**. An agent receives its base skills plus the project's skills for all of its roles. After a change, the next message in a task starts a new session with recent history |
-| AI Brains | What runs the work: CLI (Claude or Antigravity), model, effort (low, medium, high, extra high), command, arguments and permission setting. **claude_default** and **agy_default** are included and use each CLI's own default model and effort. Named automatically: `claude_<model>_<effort>`, `agy_<model>`. An `--effort` in the extra arguments overrides the Effort setting. Antigravity models come from `agy models` |
-| Multiple projects | **Add project**, then type the folder path or press **Choose** to open the built-in folder picker (Windows, macOS and Linux). It starts in your home folder. **Settings** in the project header changes its name, prompt, and the default agent and brain preselected for new tasks, or removes it |
-| Project prompt | **Settings** in the project header: rules sent with every message to any agent in that project. Starts with a plan-first rule (`DEFAULT_PROJECT_PROMPT` in `server/presets.js`); edit it, reset it, or clear it to send nothing |
-| Drag-and-drop board | Queue → To Do → In Progress → Review → Done |
-| Switch agent or brain | Pick another one inside a task. A new session starts and recent conversation history is passed to it |
-| Conversations | Each task is one conversation; the agent resumes the same session (`--resume` / `--conversation` / `--session`) |
-| Restart task | Inside a task: deletes its conversation and runs the agent again in a new session from your first request, using the current title, description, agent and project prompt. Stop the agent first if it is running |
-| Attachments | Drop files, paste images (⌘/Ctrl+V) or press **Attach** |
-| File suggestions | Type `@` to find files in the project folder (skips `node_modules`, `.git`, `.env`, keys…) |
-| Agent status on cards | Spinner (working) · question mark (needs input) · check (finished) · triangle (error) |
+| Not started | Run it, or return to an earlier step |
+| Running | Stop it |
+| Needs input | Reply, or run it again |
+| Finished (Plan, Coding) / Passed (Review, Test) | Move to the next step, run again, or return |
+| Failed (Review, Test) | Return to Coding or another earlier step, or run again |
+| Error or Stopped | Run it again. The task stays locked until a run succeeds |
+| Outdated | Run it again, because an earlier step has changed since |
 
-Automation:
+- Passed and Failed exist only in Review and Test.
+- Each step keeps one final result. A new run replaces it only when it finishes; after an error the old result stays readable but does not unlock the task.
+- The next agents receive the complete results of the earlier steps, your messages and your attachments.
+- Your messages are kept when a step runs again. Press **Remove** on one to stop sending it.
+- Dragging a card only changes its order inside the column.
 
-- Moving a task with no conversation to **In Progress** starts the agent with the task's title and description.
-- The project prompt is sent with every message. By default it tells the agent to write a plan first, then carry it out in the same run.
-- When the agent finishes a task that is in "In Progress", the task moves to **Review**.
-- When the agent ends with a question or is denied a permission, the card shows a question mark. Reply in the chat to continue.
+## Settings
 
-## Data and moving to another machine
+| Item | What it is |
+| --- | --- |
+| AI Agents | Name, step, brain, prompt and skills. One agent per step is included |
+| Skills | Guidelines in groups: Plan, Coding, Review, Test, Frontend, Backend, Database, Mobile, plus your own groups. Built-in skills can be edited and reset; custom skills can be added anywhere skills are chosen |
+| AI Brains | CLI, model, effort, command, extra arguments and permissions |
+| Project | Folder, four agents (one per step), skills and a prompt for every agent |
 
-All data lives in `data/`:
+An agent receives its own skills plus the project's skills. A skill chosen in both places is sent once.
 
-- `data/kanban.db`: SQLite (agents, edited and custom skills, brains, projects, tasks, conversations)
-- `data/uploads/`: attachments
-- `data/kanban.backup-*.db`: automatic copy made before a database upgrade
+## Permissions
 
-To move to another machine, **stop the server first**, then copy the whole `data/` folder. If project paths differ on the new machine, remove and re-add the project, or update it through `PUT /api/projects/:id`.
+Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on a brain is off by default:
 
-The **Queue** column is stored as `backlog` in the database and API.
+- **Off**: the CLI's own settings decide. Coding and Test may be refused when they edit files or run commands; the run log says what was refused.
+- **On**: every agent using that brain works without any permission check. To limit it, create two brains and give the approved one only to the agents that need it.
 
-## Notes
+"Do not change files" for Plan and Review is an instruction, not a lock.
 
-- Agents run non-interactively (`-p` / `run`). "Needs input" is therefore detected when a run ends with a question, uses a tool that asks the user, or is denied a permission.
-- **Auto-approve permissions** (`--dangerously-skip-permissions`) is OFF by default. Enable it only for projects you trust.
-- Existing OpenCode brains keep working, but new ones can no longer be created in the UI.
-- The server listens on `127.0.0.1` only and has no login. Do not expose it to a network.
+## Good to know
 
-## Default skills
+- Tasks of one project share its folder. Two agents running at once may change the same files, so the board asks first. Review may also see uncommitted changes of other tasks.
+- The server listens on `127.0.0.1` and has no login. Do not expose it to a network.
+- Antigravity receives the prompt on the command line, which limits its length. Use a Claude brain for very long tasks.
 
-Default skills are Markdown files in `server/skills/`. The folder decides where a skill appears, and the first line (`# Name`) is its name:
+## Data
 
-- `<role>/base.md`: base skills, copied into the built-in agent when it is created. Later changes to this file do not update existing agents.
-- `<role>/<type>/<name>.md`: a technology, for example `frontend/framework/react.md`.
-- `backend/framework/<language>/<name>.md`: a backend framework of that language.
+Everything is in `data/`: `kanban-v2.db` (SQLite) and `uploads-v2/`. To move to another machine, stop the server and copy the folder.
 
-To add a default skill, add a file and restart the server. Unedited skills always use the file; edits made in the UI are stored in the database and win over the file.
+Version 1 data (`kanban.db`, `uploads/`) is neither used nor changed.
+
+## Built-in skills
+
+`server/skills/<group>/<name>.md`; the first line (`# Name`) is the name. Add a file and restart to add a skill. Unedited skills always use the file.
 
 ## Structure
 
 ```
-server/index.js   REST API + WebSocket + run orchestration
-server/runner.js  Builds CLI commands and parses each agent's stream-json output
-server/db.js      SQLite schema, upgrades and default data
-server/presets.js Built-in FE / BE / Mobile / FullStack Dev prompts
-server/skills/    Default skills, one Markdown file each
-server/skills.js  Reads the default skill files
-server/skill-store.js  Skills in the database and project selections
-test/             Tests (npm test)
-public/           Plain HTML/CSS/JS UI (no build step)
-public/vendor/    Bulma 1.0.4 (CSS, MIT license)
+server/workflow.js     Rules: what a task may do in each state
+server/engine.js       Runs steps and applies the rules; emits "finished" after each run
+server/outcome.js      Reads how a run ended (RESULT: DONE, PASS, FAIL, NEEDS_INPUT)
+server/prompt.js       Builds what an agent receives
+server/runner.js       Starts the CLIs and parses their output
+server/catalog.js      Brains, skills, agents and projects
+server/db.js           SQLite schema and first data
+server/app.js          REST API and WebSocket
+public/                Plain HTML, CSS and JS modules (no build step)
+test/, testing/        Tests, and the fake CLI they use
 ```
+
+**Automatic mode later:** listen to the `finished` event in `server/engine.js` and call `nextStep`, `returnStep` and `runStep`. They enforce the same rules as the buttons; `runCount` can limit the loop.

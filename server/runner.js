@@ -1,10 +1,9 @@
+// Runs one agent CLI and turns its stream-json output into events
 import { spawn } from 'node:child_process';
 import { UPLOAD_DIR } from './db.js';
 
-/**
- * Split a simple shell-like argument string; supports "..." and '...'.
- */
-export function splitArgs(str = '') {
+/** Split a simple shell-like argument string; supports "..." and '...'. */
+function splitArgs(str = '') {
   const out = [];
   const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
   let m;
@@ -12,216 +11,176 @@ export function splitArgs(str = '') {
   return out;
 }
 
-/**
- * Build the command + arguments for each agent type.
- * Returns { cmd, args, stdin }, where stdin is the prompt to write to stdin (if any).
- */
-export function buildCommand(agent, { prompt, sessionId, cwd, files = [] }) {
-  const extra = splitArgs(agent.extra_args);
+/** Build the command line of a brain. stdin is the prompt to write to stdin, if any. */
+function buildCommand(brain, { prompt, sessionId }) {
+  const extra = splitArgs(brain.extra_args);
+  const args = ['--output-format', 'stream-json', '--add-dir', UPLOAD_DIR];
+  if (brain.model) args.push('--model', brain.model);
   // An --effort typed in the extra arguments wins over the brain's setting
-  const effort = agent.effort && !extra.some((a) => /^--?effort(=|$)/.test(a)) ? ['--effort', agent.effort] : [];
-  const safePrompt = prompt.startsWith('-') ? ' ' + prompt : prompt;
-  switch (agent.type) {
-    case 'claude': {
-      const args = ['-p', '--output-format', 'stream-json', '--verbose', '--add-dir', UPLOAD_DIR];
-      if (sessionId) args.push('--resume', sessionId);
-      if (agent.model) args.push('--model', agent.model);
-      args.push(...effort);
-      if (agent.auto_approve) args.push('--dangerously-skip-permissions');
-      args.push(...extra);
-      return { cmd: agent.command, args, stdin: prompt };
-    }
-    case 'antigravity': {
-      const args = ['--output-format', 'stream-json', '--add-dir', UPLOAD_DIR];
-      if (sessionId) args.push('--conversation', sessionId);
-      if (agent.model) args.push('--model', agent.model);
-      args.push(...effort);
-      if (agent.auto_approve) args.push('--dangerously-skip-permissions');
-      args.push(...extra, '-p', safePrompt);
-      return { cmd: agent.command, args };
-    }
-    case 'opencode': {
-      const args = ['run', '--format', 'json', '--dir', cwd];
-      if (sessionId) args.push('--session', sessionId);
-      if (agent.model) args.push('--model', agent.model);
-      if (agent.auto_approve) args.push('--dangerously-skip-permissions');
-      for (const f of files) args.push('--file', f);
-      args.push(...extra, safePrompt);
-      return { cmd: agent.command, args };
-    }
-    default:
-      throw new Error(`Unsupported agent type: ${agent.type}`);
+  if (brain.effort && !extra.some((a) => /^--?effort(=|$)/.test(a))) args.push('--effort', brain.effort);
+  if (brain.auto_approve) args.push('--dangerously-skip-permissions');
+  if (brain.type === 'claude') {
+    if (sessionId) args.push('--resume', sessionId);
+    return { cmd: brain.command, args: ['-p', '--verbose', ...args, ...extra], stdin: prompt };
+  }
+  if (sessionId) args.push('--conversation', sessionId);
+  return { cmd: brain.command, args: [...args, ...extra, '-p', prompt.startsWith('-') ? ` ${prompt}` : prompt] };
+}
+
+/** Kill the CLI and everything it started */
+export function killTree(child, signal = 'SIGTERM') {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try { child.kill(signal); } catch { /* already exited */ }
   }
 }
 
-/** Kill the agent's whole process group */
-export function killTree(child, signal = 'SIGTERM') {
-  try { process.kill(-child.pid, signal); } catch { try { child.kill(signal); } catch { /* already exited */ } }
-}
-
-/** A final reply ending in a question means the agent needs input */
-export function looksLikeQuestion(text = '') {
-  const tail = text.trim().split('\n').filter(Boolean).slice(-3).join('\n');
-  return /\?\s*(\*\*|`|\))?\s*$/m.test(tail);
-}
-
-function summarizeTool(name, input) {
-  if (!input || typeof input !== 'object') return `🔧 ${name}`;
-  const hint = input.command || input.file_path || input.path || input.pattern || input.url || input.description || input.title;
-  return `🔧 ${name}${hint ? ': ' + String(hint).slice(0, 200) : ''}`;
+function describeTool(name, input) {
+  const hint = input && typeof input === 'object' && (input.command || input.file_path || input.path || input.pattern || input.url || input.description || input.title);
+  return `${name}${hint ? `: ${String(hint).slice(0, 200)}` : ''}`;
 }
 
 /**
- * Parser per agent type. Each takes one parsed JSON line and calls:
- *  ev.session(id), ev.text(delta, key), ev.textEnd(key), ev.tool(desc), ev.result({text,isError,waiting,note})
+ * One parser per CLI. Each takes one parsed JSON line and calls:
+ * ev.session(id), ev.text(delta, key), ev.textEnd(key), ev.tool(description), ev.ask(), ev.result({ error, text, denials })
  */
-function makeParser(type, ev) {
-  let n = 0;
-  if (type === 'claude') {
+const PARSERS = {
+  claude(ev) {
+    let n = 0;
     return (o) => {
       if (o.session_id) ev.session(o.session_id);
-      if (o.type === 'assistant' && o.message?.content) {
+      if (o.type === 'assistant' && Array.isArray(o.message?.content)) {
         for (const c of o.message.content) {
-          if (c.type === 'text' && c.text) { const k = 'c' + n++; ev.text(c.text, k); ev.textEnd(k); }
-          else if (c.type === 'tool_use') {
-            ev.tool(summarizeTool(c.name, c.input));
-            if (c.name === 'AskUserQuestion') ev.flagWaiting();
+          if (c.type === 'text' && c.text) {
+            const key = `c${n++}`;
+            ev.text(c.text, key);
+            ev.textEnd(key);
+          } else if (c.type === 'tool_use') {
+            ev.tool(describeTool(c.name, c.input));
+            if (c.name === 'AskUserQuestion') ev.ask();
           }
         }
-      } else if (o.type === 'result' || (!o.type && typeof o.result === 'string' && o.session_id)) {
-        const denials = o.permission_denials || [];
-        ev.result({
-          text: o.result || '',
-          isError: !!o.is_error && !denials.length,
-          waiting: denials.length > 0,
-          note: denials.length
-            ? `Agent needs permission: ${denials.map((d) => summarizeTool(d.tool_name, d.tool_input).replace('🔧 ', '')).join('; ')}.\nReply to continue, or enable "Auto-approve permissions" for this brain.`
-            : '',
-        });
+      } else if (o.type === 'result') {
+        const denials = (o.permission_denials || []).map((d) => describeTool(d.tool_name, d.tool_input));
+        const failed = o.is_error || String(o.subtype).startsWith('error');
+        ev.result({ error: failed ? o.result || o.subtype || 'The CLI reported an error' : '', text: o.result, denials });
       }
     };
-  }
-  if (type === 'antigravity') {
-    const seenSteps = new Set();
+  },
+  antigravity(ev) {
+    const seen = new Set();
     return (o) => {
       if (o.conversation_id) ev.session(o.conversation_id);
       if (o.event === 'step_update') {
         const s = o.step_update || {};
         if (s.conversation_id) ev.session(s.conversation_id);
-        const key = 'step' + s.step_index;
+        const key = `step${s.step_index}`;
         if (s.step_type === 'agent_response') {
           if (s.text_delta) ev.text(s.text_delta, key);
           if (s.state === 'DONE') ev.textEnd(key);
-        } else if (s.step_type && s.step_type !== 'user_input' && !seenSteps.has(key)) {
-          seenSteps.add(key);
-          ev.tool(`🔧 ${s.step_type}${s.title ? ': ' + s.title : ''}`);
-          if (/ask_(question|permission|custom_permission)/.test(s.step_type)) ev.flagWaiting();
+        } else if (s.step_type && s.step_type !== 'user_input' && !seen.has(key)) {
+          seen.add(key);
+          ev.tool(`${s.step_type}${s.title ? `: ${s.title}` : ''}`);
+          if (/ask_(question|permission|custom_permission)/.test(s.step_type)) ev.ask();
         }
       } else if (o.event === 'result') {
         const r = o.result || {};
         if (r.conversation_id) ev.session(r.conversation_id);
         const status = String(r.status || '');
         const waiting = /WAIT|INPUT|PERMISSION|QUESTION|REVIEW/i.test(status);
-        ev.result({ text: r.response || '', isError: !waiting && status !== 'SUCCESS', waiting, note: status !== 'SUCCESS' ? `Status: ${status}` : '' });
+        if (waiting) ev.ask();
+        ev.result({ text: r.response, error: waiting || status === 'SUCCESS' ? '' : `Status: ${status || 'unknown'}`, denials: [] });
       } else if (o.event === 'error' || o.error) {
-        ev.result({ text: '', isError: true, note: JSON.stringify(o.error || o) });
+        ev.result({ error: JSON.stringify(o.error || o), denials: [] });
       }
     };
-  }
-  // opencode (JSON event format: {type, sessionID, part})
-  return (o) => {
-    const sid = o.sessionID || o.session_id || o.part?.sessionID;
-    if (sid) ev.session(sid);
-    const part = o.part || {};
-    if (o.type === 'text' || part.type === 'text') {
-      if (part.text) { const k = part.id || 'oc' + n++; ev.text(part.text, k); ev.textEnd(k); }
-    } else if (o.type === 'tool_use' || o.type === 'tool' || part.type === 'tool') {
-      const st = part.state || {};
-      ev.tool(summarizeTool(part.tool || o.tool || 'tool', st.input || { title: st.title }));
-    } else if (o.type === 'permission' || /permission/.test(o.type || '')) {
-      ev.flagWaiting();
-    } else if (o.type === 'error') {
-      ev.result({ text: '', isError: true, note: o.error?.data?.message || o.error?.message || JSON.stringify(o.error || o) });
-    }
-  };
-}
+  },
+};
 
 /**
- * Run the agent. Returns { child, done: Promise }.
- * hooks: onSession(id), onMessage(role, content), onDelta(key, text)
+ * Run the CLI. Returns { child, done }; child is null when it could not start.
+ * done resolves to { cliError, texts, denials, asked }.
+ * hooks: onSession(id), onText(content), onTool(description), onDelta(key, text)
  */
-export function runAgent(agent, opts, hooks) {
-  const { cmd, args, stdin } = buildCommand(agent, opts);
+export function runCli(brain, { prompt, sessionId, cwd }, hooks) {
+  const { cmd, args, stdin } = buildCommand(brain, { prompt, sessionId });
+  const failed = (err) => ({
+    texts: [], denials: [], asked: false,
+    cliError: { ENOENT: `Command "${cmd}" not found. Check the command in AI Brains.`, E2BIG: 'The prompt is too long for this CLI. Use fewer skills, or a Claude brain.' }[err.code] || err.message,
+  });
   const env = { ...process.env };
   delete env.CLAUDECODE; // keeps Claude CLI from refusing to run nested
-  // detached: own process group so Stop can also kill child processes (e.g. opencode wrapper -> .opencode)
-  const child = spawn(cmd, args, { cwd: opts.cwd, env, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
-  if (stdin) { child.stdin.write(stdin); child.stdin.end(); }
-
-  let sessionId = null;
-  let result = null;
-  let waitingFlag = false;
-  let lastText = '';
-  const buffers = new Map();
-  const raw = [];
-  let stderr = '';
-
-  const ev = {
-    session: (id) => { if (id && id !== sessionId) { sessionId = id; hooks.onSession?.(id); } },
-    text: (delta, key) => {
-      buffers.set(key, (buffers.get(key) || '') + delta);
-      hooks.onDelta?.(String(key), buffers.get(key));
-    },
-    textEnd: (key) => {
-      const t = buffers.get(key);
-      if (t && t.trim()) { lastText = t; hooks.onMessage?.('assistant', t.trim(), String(key)); }
-      buffers.delete(key);
-    },
-    tool: (desc) => hooks.onMessage?.('tool', desc),
-    flagWaiting: () => { waitingFlag = true; },
-    result: (r) => { result = r; },
-  };
-  const parse = makeParser(agent.type, ev);
-
-  let pending = '';
-  child.stdout.on('data', (chunk) => {
-    pending += chunk.toString();
-    const lines = pending.split('\n');
-    pending = lines.pop();
-    for (const line of lines) handleLine(line);
-  });
-  child.stderr.on('data', (c) => { stderr += c.toString(); if (stderr.length > 20000) stderr = stderr.slice(-20000); });
-
-  function handleLine(line) {
-    const l = line.trim();
-    if (!l) return;
-    try { parse(JSON.parse(l)); } catch { raw.push(l); }
+  let child;
+  try {
+    // detached: its own process group, so Stop also ends the processes it started
+    child = spawn(cmd, args, { cwd, env, detached: true, stdio: [stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+  } catch (err) {
+    return { child: null, done: Promise.resolve(failed(err)) };
+  }
+  if (stdin) {
+    child.stdin.on('error', () => {}); // the CLI may exit before reading everything; its exit code tells why
+    child.stdin.end(stdin);
   }
 
-  const done = new Promise((resolve) => {
-    child.on('error', (err) => {
-      resolve({ state: 'error', sessionId, note: err.code === 'ENOENT' ? `Command "${cmd}" not found. Check the command path in AI Brains.` : err.message });
-    });
-    child.on('close', (code, signal) => {
-      if (pending) handleLine(pending);
-      for (const key of [...buffers.keys()]) ev.textEnd(key); // flush unfinished text
-      if (signal) return resolve({ state: 'idle', sessionId, note: 'Agent stopped.' });
-      if (!lastText && result?.text) { lastText = result.text; hooks.onMessage?.('assistant', result.text.trim()); }
-      if (!lastText && raw.length) { lastText = raw.join('\n'); hooks.onMessage?.('assistant', lastText); }
+  const texts = [];
+  const raw = [];
+  const buffers = new Map();
+  let session = null;
+  let result = null;
+  let asked = false;
+  let stderr = '';
+  const say = (content) => {
+    texts.push(content);
+    hooks.onText(content);
+  };
+  const ev = {
+    session: (id) => { if (id !== session) { session = id; hooks.onSession(id); } },
+    text: (delta, key) => {
+      buffers.set(key, (buffers.get(key) || '') + delta);
+      hooks.onDelta(key, buffers.get(key));
+    },
+    textEnd: (key) => {
+      const content = buffers.get(key)?.trim();
+      buffers.delete(key);
+      if (content) say(content);
+    },
+    tool: (description) => hooks.onTool(description),
+    ask: () => { asked = true; },
+    result: ({ error, text, denials }) => { result = { error: String(error), text: typeof text === 'string' ? text.trim() : '', denials }; },
+  };
+  const parse = PARSERS[brain.type](ev);
+  const handleLine = (line) => {
+    const l = line.trim();
+    if (!l) return;
+    try { parse(JSON.parse(l)); } catch { raw.push(l); } // not JSON, or not in the expected form
+  };
 
-      let state;
-      let note = result?.note || '';
-      if (result?.isError || (code !== 0 && !result)) {
-        state = 'error';
-        if (!note) note = (stderr.trim() || `Agent exited with code ${code}`).slice(-2000);
-      } else if (result?.waiting || waitingFlag || looksLikeQuestion(lastText)) {
-        state = 'waiting';
-      } else {
-        state = 'done';
-      }
-      resolve({ state, sessionId, note });
+  // setEncoding keeps multi-byte characters whole when they are split across chunks
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  let pending = '';
+  child.stdout.on('data', (chunk) => {
+    const lines = (pending + chunk).split('\n');
+    pending = lines.pop();
+    lines.forEach(handleLine);
+  });
+  child.stderr.on('data', (chunk) => { stderr = (stderr + chunk).slice(-20000); });
+
+  const done = new Promise((resolve) => {
+    child.on('error', (err) => resolve(failed(err)));
+    // A process the CLI left behind may keep the output open. Do not wait for it.
+    child.on('exit', () => setTimeout(() => { child.stdout.destroy(); child.stderr.destroy(); }, 2000).unref());
+    child.on('close', (code, signal) => {
+      handleLine(pending);
+      for (const key of [...buffers.keys()]) ev.textEnd(key); // text that was never closed
+      if (!texts.length && result?.text && !result.error) say(result.text);
+      let cliError = result?.error || '';
+      if (signal) cliError ||= `The CLI was terminated (${signal})`;
+      else if (code !== 0) cliError ||= stderr.trim() || raw.join('\n') || `The CLI exited with code ${code}`;
+      else if (!result) cliError = raw.join('\n') || stderr.trim() || 'The CLI ended without a final result';
+      resolve({ cliError: cliError.slice(-2000), texts, denials: result?.denials || [], asked });
     });
   });
-
   return { child, done };
 }

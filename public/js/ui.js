@@ -1,0 +1,140 @@
+// Shared building blocks: icons, DOM helpers, API calls, dialogs
+// Thin-stroke SVG icons (24x24 grid)
+const ICONS = {
+  board: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+  settings: '<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/>',
+  robot: '<rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4M9 13v2M15 13v2"/>',
+  brain: '<path d="M12 5a3 3 0 0 0-5.8-1A3 3 0 0 0 4 9a3.5 3.5 0 0 0 .5 6A3.5 3.5 0 0 0 12 18zM12 5a3 3 0 0 1 5.8-1A3 3 0 0 1 20 9a3.5 3.5 0 0 1-.5 6A3.5 3.5 0 0 1 12 18zM12 5v13"/>',
+  book: '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>',
+  folder: '<path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+  file: '<path d="M14 3H6v18h12V7zM14 3v4h4"/>',
+  home: '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  clip: '<path d="M20 11l-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L14.5 7"/>',
+  code: '<path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/>',
+  flask: '<path d="M9 3h6M10 3v6l-5.5 9.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/>',
+  next: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  back: '<path d="M19 12H5M11 6l-6 6 6 6"/>',
+  send: '<path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/>',
+  restart: '<path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="1"/>',
+  list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
+  play: '<circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  check: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+  loading: '<path d="M21 12a9 9 0 1 1-6-8.5"/>',
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>',
+  warning: '<path d="M12 4L2.5 20h19zM12 10v4M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+};
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+export const el = (tag, attrs = {}, ...children) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'html') e.innerHTML = v;
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of children.flat()) if (c != null) e.append(c);
+  return e;
+};
+const esc = (s = '') => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+export const icon = (name, cls = '') => el('span', { class: `icon ${cls}`, html: svg(name) });
+
+// Form field using Bulma's field/label/control structure
+let fieldSeq = 0;
+export function field(label, control, { required, extra } = {}) {
+  control.id ||= `f-${++fieldSeq}`;
+  const isSelect = control.tagName === 'SELECT';
+  if (!isSelect) control.classList.add(control.tagName === 'TEXTAREA' ? 'textarea' : 'input');
+  return el('div', { class: 'field' },
+    el('label', { class: 'label', for: control.id }, label, required ? el('span', { class: 'required' }, ' *') : null),
+    isSelect ? el('div', { class: 'select is-fullwidth' }, control) : control,
+    extra);
+}
+export function autoGrow(t) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`; }
+// Lock the button during API calls to prevent double submits
+export async function withLoading(btn, fn) {
+  btn.classList.add('is-loading'); btn.disabled = true;
+  try { return await fn(); } finally { btn.classList.remove('is-loading'); btn.disabled = false; }
+}
+
+export async function api(method, url, body) {
+  const opts = { method, headers: {} };
+  if (body instanceof FormData) opts.body = body;
+  else if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  const res = await fetch(url, opts);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(data.error || res.statusText, 'is-danger'); throw new Error(data.error); }
+  return data;
+}
+let toastTimer;
+export function toast(msg, cls = 'is-warning') {
+  const t = $('#toast'); t.textContent = msg; t.className = `notification ${cls}`;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3500);
+}
+
+// Minimal Markdown
+export function md(text) {
+  const blocks = String(text).split(/```/);
+  return blocks.map((b, i) => {
+    if (i % 2) { const nl = b.indexOf('\n'); return `<pre><code>${esc(nl >= 0 ? b.slice(nl + 1) : b)}</code></pre>`; }
+    return esc(b)
+      .replace(/^#{1,6} +(.+)$/gm, '<b class="md-h">$1</b>')
+      .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>')
+      .replace(/(^|\s)@([\w./\-]+)/g, '$1<span class="mention">@$2</span>')
+      .split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
+  }).join('');
+}
+
+// ---- Dialogs ----
+// guard: returns true when there are unsaved edits, so closing needs confirmation
+let modalGuard = null;
+export function openModal(title, children, footer = [], { cls = '', guard = null } = {}) {
+  modalGuard = guard;
+  $('#modal-title').textContent = title;
+  $('#modal-body').replaceChildren(...children);
+  $('#modal-foot').replaceChildren(...footer);
+  $('#modal').className = `modal is-active ${cls}`;
+}
+export function closeModal() { $('#modal').classList.remove('is-active'); modalGuard = null; }
+export async function requestCloseModal() {
+  if (modalGuard?.() && !await askConfirm('You have unsaved changes. Discard them?', 'Discard')) return;
+  closeModal();
+}
+
+// Confirmation box replacing the browser's confirm()
+let confirmDone = null;
+export function askConfirm(text, yes = 'Delete') {
+  confirmDone?.(false);
+  $('#confirm-text').textContent = text; $('#confirm-yes').textContent = yes;
+  $('#confirm').classList.add('is-active');
+  $('#confirm-yes').focus();
+  return new Promise((resolve) => { confirmDone = resolve; });
+}
+export function answerConfirm(ok) { $('#confirm').classList.remove('is-active'); confirmDone?.(ok); confirmDone = null; }
+export const isModalOpen = () => $('#modal').classList.contains('is-active');
+export const isConfirmOpen = () => !!confirmDone;
+
+// Required input with an inline error below it
+export function requiredField(label, input, message) {
+  const error = el('p', { class: 'help is-danger hidden' }, message);
+  const show = (on) => { input.classList.toggle('is-danger', on); error.classList.toggle('hidden', !on); };
+  input.addEventListener('input', () => show(false));
+  return {
+    node: field(label, input, { required: true, extra: error }),
+    validate: () => { const ok = !!input.value.trim(); show(!ok); if (!ok) input.focus(); return ok; },
+  };
+}
+export const submitOnEnter = () => el('button', { type: 'submit', hidden: true }); // lets Enter save the form
+
+export const paintIcons = () => document.querySelectorAll('[data-icon]').forEach((n) => { n.innerHTML = svg(n.dataset.icon); });
+export const cancelButton = () => el('button', { class: 'button', type: 'button', 'data-close': 'modal' }, 'Cancel');
