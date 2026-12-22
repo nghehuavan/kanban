@@ -8,10 +8,10 @@ import { fileURLToPath } from 'node:url';
 export const httpError = (status, message) => Object.assign(new Error(message), { status });
 
 const DATA_DIR = path.resolve(process.env.KANBAN_DATA_DIR || 'data');
-export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads-v2');
+export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-export const db = new Database(path.join(DATA_DIR, 'kanban-v2.db'));
+export const db = new Database(path.join(DATA_DIR, 'kanban.db'));
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
 
@@ -95,14 +95,6 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
   CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, step);
 `;
-// AI agents used to be called brains
-const RENAME_BRAINS = `
-  ALTER TABLE brains RENAME TO agents;
-  ALTER TABLE project_steps RENAME COLUMN brain_id TO agent_id;
-  ALTER TABLE task_steps RENAME COLUMN brain_id TO agent_id;
-  ALTER TABLE task_steps RENAME COLUMN brain_name TO agent_name;
-  ALTER TABLE task_steps RENAME COLUMN session_brain_id TO session_agent_id;
-`;
 
 // ---------- Built-in skills ----------
 const SKILLS_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'skills');
@@ -135,10 +127,8 @@ function registerDefaultSkills() {
 }
 
 // ---------- Start ----------
-const hasTable = (name) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name);
 db.transaction(() => {
-  if (hasTable('brains')) db.exec(RENAME_BRAINS);
-  const isNew = !hasTable('agents');
+  const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agents'").get();
   db.exec(SCHEMA);
   registerDefaultSkills();
   // Model and effort are left to each CLI's own settings

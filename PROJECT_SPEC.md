@@ -78,7 +78,7 @@ public/
   js/projects.js       Danh sách và form project, bảng chọn skill, bộ chọn thư mục
   js/settings.js       Trình sửa skill và AI agent
 test/app.test.js       Chạy server thật với CLI giả
-data/                  kanban-v2.db, uploads-v2/ (không commit)
+data/                  kanban.db, uploads/ (không commit)
 ```
 
 `.gitignore` gồm `node_modules/`, `data/`, `.DS_Store`.
@@ -608,7 +608,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, danh sách 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động. Nếu DB còn bảng `brains` (tên cũ của AI Agent), đổi tên bảng và các cột `*brain*` sang `*agent*` trước khi tạo schema.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng, đăng ký skill và thêm dữ liệu ban đầu trong cùng một transaction. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS agents (

@@ -79,11 +79,7 @@ Agents run without a terminal, so the CLI cannot ask you for permission, and a r
 
 ## Data
 
-A database from before AI Brains became AI Agents is converted at the first start. Older versions of the app cannot open it afterwards, so copy `data/` first if you may go back.
-
-Everything is in `data/`: `kanban-v2.db` (SQLite) and `uploads-v2/`. To move to another machine, stop the server and copy the folder.
-
-Version 1 data (`kanban.db`, `uploads/`) is neither used nor changed.
+Everything is in `data/`: `kanban.db` (SQLite) and `uploads/`. To move to another machine, stop the server and copy the folder.
 
 ## Built-in skills
 
