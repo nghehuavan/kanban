@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { db, httpError } from './db.js';
 import { isDirectory } from './files.js';
 import { killRun, runCli } from './runner.js';
-import { getProject } from './settings.js';
+import { PROJECT_DOCUMENTS, getProject } from './settings.js';
 import { STEPS, STEP_NAMES, STEP_RULES, section } from './workflow.js';
 
 /**
@@ -13,21 +13,21 @@ import { STEPS, STEP_NAMES, STEP_RULES, section } from './workflow.js';
  */
 const KINDS = {
   business: {
-    name: 'Business', steps: ['plan', 'review', 'test'],
+    name: PROJECT_DOCUMENTS.business, steps: ['plan', 'review', 'test'],
     role: 'a senior business analyst',
     read: 'the documents about the business, then screens, forms, messages, validations, states, permissions and scheduled work. Follow the main flows from the user to the stored result.',
     write: 'one document about what the system does for its users. Leave out technical details. At most 80 lines.',
     outline: ['Purpose and users', 'Terms: the words of this domain and what they are called in the code', 'Main flows', 'Business rules: conditions, limits, states, permissions', 'Needs confirmation'],
   },
   architecture: {
-    name: 'Architecture', steps: ['plan', 'coding', 'review'],
+    name: PROJECT_DOCUMENTS.architecture, steps: ['plan', 'coding', 'review'],
     role: 'a senior software architect',
     read: 'the package files, entry points, main folders, data model and integrations. Follow two or three real requests or actions through the code to find the data flow and the boundaries.',
     write: 'one document about how the system is built and where new code belongs. At most 80 lines.',
     outline: ['Stack: languages, frameworks and main libraries, with versions and what each library is used for', 'Structure: the main folders and what belongs in each', 'Flow: how a typical request or action passes through the code', 'Data and integrations', 'Boundaries: what must not depend on what', 'Needs confirmation'],
   },
   coding_style: {
-    name: 'Coding Style', steps: ['coding', 'review', 'test'],
+    name: PROJECT_DOCUMENTS.coding_style, steps: ['coding', 'review', 'test'],
     role: 'the lead developer of this project',
     read: 'the settings of the formatter, linter and tests, then several files of the same kind in each part of the code. Keep the conventions they share. Where they differ, find the one used most.',
     write: 'one document about the conventions the code really follows. Leave out general advice that fits any project. At most 80 lines.',
@@ -206,7 +206,7 @@ export function discardDraft(projectId, id) {
   else db.prepare('UPDATE project_knowledge SET draft=NULL WHERE id=?').run(id);
   return getKnowledge(projectId);
 }
-export function deleteDocument(projectId, id) {
+function deleteDocument(projectId, id) {
   const row = needDocument(projectId, id);
   if (row.kind === 'rules') setRules(projectId, row.steps[0], '');
   else db.prepare('DELETE FROM project_knowledge WHERE id=?').run(id);

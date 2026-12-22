@@ -59,7 +59,6 @@ route('get', '/api/projects/:id/knowledge', knowledge.getKnowledge);
 route('post', '/api/projects/:id/knowledge/generate', knowledge.generate);
 route('post', '/api/projects/:id/knowledge/stop', knowledge.stop);
 route('put', '/api/projects/:id/knowledge/:documentId', (id, body, req) => knowledge.applyDocument(id, req.params.documentId, body));
-route('delete', '/api/projects/:id/knowledge/:documentId', (id, body, req) => knowledge.deleteDocument(id, req.params.documentId));
 route('delete', '/api/projects/:id/knowledge/:documentId/draft', (id, body, req) => knowledge.discardDraft(id, req.params.documentId));
 route('get', '/api/models/:type', (id, body, req) => settings.listModels(req.params.type));
 

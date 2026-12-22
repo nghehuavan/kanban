@@ -1,4 +1,4 @@
-// The Knowledge dialog of a project: lets an agent study the folder, and reviews the documents it wrote
+// The Research dialog of a project: an agent studies the folder and writes drafts, and the user applies them one by one
 import { S, STEPS, STEP_NAMES, byId, reload } from './store.js';
 import { $, el, icon, api, field, withLoading, toast, fold, askConfirm, openModal } from './ui.js';
 
@@ -32,7 +32,7 @@ const STATES = {
 };
 let open = null; // the dialog on screen: { projectId, node, onRun(run), load() }
 
-export function openKnowledge(project) {
+export function openResearch(project) {
   const node = el('div', { class: 'form-stack knowledge' });
   const url = `/api/projects/${project.id}/knowledge`;
   const edits = new Map(); // document id -> { content, steps } that is not applied yet
@@ -87,20 +87,11 @@ export function openKnowledge(project) {
     }));
   }
 
-  // ---- Apply or delete the drafts of the part whose tab is shown ----
-  const footerButton = (attrs, action, ...children) => {
-    const button = el('button', { type: 'button', ...attrs, onclick: () => withLoading(button, action).catch(() => { }).finally(renderFooter) }, ...children);
-    return button;
-  };
-  const apply = footerButton({ class: 'button is-link' }, applyDocuments);
+  // ---- Delete all drafts of the part whose tab is shown ----
   const cleanLabel = el('span');
-  const clean = footerButton({ class: 'button is-quiet is-del' }, cleanDrafts, icon('trash'), cleanLabel);
-  const drafts = () => documentsOf(tab).filter((d) => d.draft !== null);
-  const pending = () => documentsOf(tab).filter((d) => d.draft !== null || edits.has(d.id));
+  const clean = el('button', { class: 'button is-quiet is-del', type: 'button', onclick: () => withLoading(clean, cleanDrafts).catch(() => { }).finally(renderFooter) }, icon('trash'), cleanLabel);
+  const drafts = () => draftsOf(tab);
   function renderFooter() {
-    const count = pending().length;
-    apply.textContent = `Apply ${partName(tab)} (${count})`;
-    apply.disabled = isRunning() || !count;
     cleanLabel.textContent = `Clean ${partName(tab)} drafts`;
     clean.disabled = isRunning();
     clean.classList.toggle('hidden', !drafts().length);
@@ -120,23 +111,16 @@ export function openKnowledge(project) {
       show(result);
     }
   }
-  async function applyDocuments() {
-    const documents = pending();
-    const label = `Apply ${partName(tab)}`;
-    const replaced = documents.filter((d) => d.content !== null).map((d) => d.name);
-    if (!await askConfirm(`Apply ${documents.map((d) => d.name).join(', ')}?${replaced.length ? ` This replaces the version in use of: ${replaced.join(', ')}.` : ''}`, label)) return;
-    let result = data;
-    try {
-      for (const d of documents) {
-        const { content, steps } = edits.get(d.id) || { content: d.draft, steps: d.steps };
-        result = await api('PUT', `${url}/${d.id}`, { content, steps });
-        edits.delete(d.id);
-      }
-      toast(`${documents.length} applied`, 'is-success');
-    } finally {
-      show(result); // after an error, the ones before it are applied
-      if (documents.some((d) => d.kind === 'rules')) await reload('projects');
-    }
+  /** Where a document goes when it is applied */
+  const target = (d) => (d.kind === 'rules' ? `the Rules in the settings of the ${STEP_NAMES[d.steps[0]]} column` : 'Knowledge in the project settings');
+  async function applyDocument(d) {
+    if (d.content !== null && !await askConfirm(`Apply "${d.name}"? This replaces the text in ${target(d)}.`, 'Apply')) return;
+    const { content, steps } = edits.get(d.id) || { content: d.draft, steps: d.steps };
+    const result = await api('PUT', `${url}/${d.id}`, { content, steps });
+    edits.delete(d.id);
+    show(result);
+    toast(`${d.name} applied`, 'is-success');
+    await reload('projects'); // the settings show it
   }
 
   // ---- Run ----
@@ -161,81 +145,75 @@ export function openKnowledge(project) {
   /** A skill of several steps is shown in each of them. Only one tab is in the page, so there is one editor for it. */
   const isOf = (d, key) => (isOfProject(d) || !d.steps.length ? key === 'project' : d.steps.includes(key)); // a skill sent to no step stays reachable
   const documentsOf = (key) => data.documents.filter((d) => isOf(d, key));
+  const draftsOf = (key) => documentsOf(key).filter((d) => d.draft !== null);
   /** Everything below the tabs belongs to one part */
   function renderPart() {
     const { node: form, research } = forms[tab];
-    panel.replaceChildren(form, el('div', { class: 'knowledge-actions' }, research, stop), status, el('h3', { class: 'label' }, `${partName(tab)} documents`), list);
+    panel.replaceChildren(form, el('div', { class: 'knowledge-actions' }, research, stop), status, el('h3', { class: 'label' }, `${partName(tab)} drafts`), list);
     renderRun(); renderDocuments();
   }
   function renderTabs() {
     const busy = isRunning() ? partsOf(data.run) : [];
     tabBar.replaceChildren(...PARTS.map((key) => {
-      const documents = documentsOf(key);
-      const drafts = documents.filter((d) => d.draft !== null).length;
+      const count = draftsOf(key).length;
       return el('button', { class: `step-tab ${key === tab ? 'is-active' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(key === tab), onclick: () => { tab = key; renderPart(); } },
         icon(busy.includes(key) ? 'loading' : partIcon(key), busy.includes(key) ? 'is-busy' : ''), partName(key),
-        documents.length ? el('span', { class: `fold-count ${drafts ? 'has-drafts' : ''}`, title: drafts ? `${drafts} to review` : 'All applied' }, String(documents.length)) : null);
+        count ? el('span', { class: 'fold-count has-drafts', title: `${count} to review` }, String(count)) : null);
     }));
   }
   function renderDocuments() {
     renderTabs(); renderFooter();
-    const documents = documentsOf(tab);
-    const name = STEP_NAMES[tab];
-    const received = tab === 'project' ? [] : data.documents.filter((d) => isOfProject(d) && d.content !== null && d.steps.includes(tab)).map((d) => d.name);
+    const documents = drafts();
+    const applied = documentsOf(tab).filter((d) => d.content !== null).map((d) => d.name);
     const isAsked = isRunning() && partsOf(data.run).includes(tab);
     list.replaceChildren(
       ...documents.map(documentNode),
-      documents.length ? '' : el('p', { class: 'muted' }, isAsked ? 'The agent is working on this. The drafts appear here when it finishes.' : tab === 'project' ? 'No business, architecture or coding style yet.' : `No rules or skills for ${name} yet.`),
-      received.length ? el('p', { class: 'help' }, `${name} also receives from the project: ${received.join(', ')}.`) : '');
+      documents.length ? '' : el('p', { class: 'muted' }, isAsked ? 'The agent is working on this. The drafts appear here when it finishes.' : 'No drafts to review.'),
+      applied.length ? el('p', { class: 'help' }, `In use: ${applied.join(', ')}. Researching again proposes an update of them.`) : '');
   }
   function documentNode(d) {
-    const saved = { content: d.draft ?? d.content, steps: d.steps };
+    const saved = { content: d.draft, steps: d.steps };
     const shown = edits.get(d.id) || saved;
-    const isDraft = d.draft !== null;
     const locked = isRunning();
     const text = el('textarea', { class: 'textarea doc-editor', rows: 14, 'aria-label': d.name, spellcheck: 'false', disabled: locked, oninput: edited });
     text.value = shown.content;
     const steps = STEPS.map((step) => el('input', { type: 'checkbox', value: step, checked: shown.steps.includes(step), disabled: locked, onchange: edited }));
-    const act = (button, path) => withLoading(button, async () => {
-      const result = await api('DELETE', `${url}/${d.id}${path}`);
-      edits.delete(d.id);
-      if (d.kind === 'rules') await reload('projects'); // they are also shown in the settings of the step
-      show(result);
-    }).catch(() => { }); // api() already showed the reason
     const current = () => ({ content: text.value, steps: steps.filter((b) => b.checked).map((b) => b.value) });
     const undo = el('button', { class: 'button is-small', type: 'button', onclick: () => { edits.delete(d.id); renderDocuments(); } }, 'Undo changes');
     const discard = el('button', {
       class: 'button is-small is-quiet is-del', type: 'button', title: 'Delete this draft', 'aria-label': `Delete the draft of ${d.name}`, onclick: async () => {
-        if (await askConfirm(`Delete the draft of "${d.name}"?${d.content === null ? '' : ' The version in use stays.'}`)) act(discard, '/draft');
+        if (!await askConfirm(`Delete the draft of "${d.name}"?${d.content === null ? '' : ' The version in use stays.'}`)) return;
+        withLoading(discard, async () => {
+          const result = await api('DELETE', `${url}/${d.id}/draft`);
+          edits.delete(d.id);
+          show(result);
+        }).catch(() => { }); // api() already showed the reason
       }
     }, icon('trash'));
-    const remove = el('button', {
-      class: 'button is-small is-quiet is-del', type: 'button', onclick: async () => {
-        if (await askConfirm(`Delete "${d.name}"? The steps will no longer receive it.`)) act(remove, '');
-      }
-    }, icon('trash'), el('span', {}, 'Delete document'));
+    const apply = el('button', { class: 'button is-small is-link', type: 'button', title: `Put it in ${target(d)}`, 'aria-label': `Apply ${d.name}`, onclick: () => withLoading(apply, () => applyDocument(d)).catch(() => { }).finally(renderButtons) }, 'Apply');
     function edited() {
       const now = current();
       if (now.content === saved.content && now.steps.join() === saved.steps.join()) edits.delete(d.id);
       else edits.set(d.id, now);
-      renderButtons(); renderFooter();
+      renderButtons();
     }
     function renderButtons() {
       undo.classList.toggle('hidden', !edits.has(d.id));
-      discard.disabled = remove.disabled = locked;
+      discard.disabled = locked;
+      apply.disabled = locked || !text.value.trim();
     }
     renderButtons();
     return fold({
       name: d.name, iconName: KINDS[d.kind].icon, open: opened.has(d.id),
-      count: !isDraft ? 'Applied' : d.content === null ? 'Draft' : 'Applied, new draft',
+      count: d.content === null ? 'New' : 'Update',
       onToggle: (o) => { o ? opened.add(d.id) : opened.delete(d.id); },
-      action: isDraft ? discard : null,
+      action: el('div', { class: 'knowledge-actions' }, apply, discard),
     }, [
       text,
-      isDraft && d.content !== null ? fold({ name: 'Version in use', iconName: 'eye', count: '', open: false }, [el('p', { class: 'built-in-rules' }, d.content)]).node : null,
-      d.kind === 'rules' ? el('p', { class: 'help' }, `Applied rules are the Rules in the settings of the ${STEP_NAMES[d.steps[0]]} column.`)
+      d.content !== null ? fold({ name: 'Version in use', iconName: 'eye', count: '', open: false }, [el('p', { class: 'built-in-rules' }, d.content)]).node : null,
+      d.kind === 'rules' ? el('p', { class: 'help' }, `Apply puts them in ${target(d)}.`)
         : el('div', { class: 'knowledge-steps' }, el('span', { class: 'muted' }, 'Sent to'), steps.map((box) => el('label', {}, box, STEP_NAMES[box.value]))),
-      el('div', { class: 'knowledge-actions' }, d.content === null ? null : remove, el('span', { class: 'spacer' }), undo),
+      el('div', { class: 'knowledge-actions' }, el('span', { class: 'spacer' }), undo),
     ]).node;
   }
 
@@ -261,15 +239,15 @@ export function openKnowledge(project) {
   load().then(() => { // come back to the part that is being researched
     if (isRunning()) { [tab] = partsOf(data.run); renderPart(); }
   }).catch(() => { });
-  openModal(`Knowledge of ${project.name}`, [node], [clean, el('span', { class: 'spacer' }), el('button', { class: 'button', type: 'button', 'data-close': 'modal' }, 'Close'), apply], { cls: 'is-wide', guard: () => edits.size > 0 });
+  openModal(`Research of ${project.name}`, [node], [clean, el('span', { class: 'spacer' }), el('button', { class: 'button', type: 'button', 'data-close': 'modal' }, 'Close')], { cls: 'is-wide', guard: () => edits.size > 0 });
 }
 
 const onScreen = () => open?.node.isConnected && $('#modal').classList.contains('is-active');
-export function onKnowledge({ project_id: projectId, run }) {
+export function onResearch({ project_id: projectId, run }) {
   if (onScreen() && open.projectId === projectId) return open.onRun(run);
   const project = byId(S.projects, projectId);
   if (!project || run.state === 'running' || run.state === 'stopped') return undefined;
-  return run.state === 'done' ? toast(`The knowledge of "${project.name}" is ready to review`, 'is-success') : toast(`The knowledge of "${project.name}" is incomplete. Open Knowledge to see why`);
+  return run.state === 'done' ? toast(`The research of "${project.name}" is ready to review`, 'is-success') : toast(`The research of "${project.name}" is incomplete. Open Research to see why`);
 }
 /** Catch up after the connection was lost */
-export const syncKnowledge = () => { if (onScreen()) open.load().catch(() => { }); };
+export const syncResearch = () => { if (onScreen()) open.load().catch(() => { }); };

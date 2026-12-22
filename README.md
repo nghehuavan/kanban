@@ -57,14 +57,14 @@ They are stored in the database with the task, not in the project folder. Coding
 
 | Item | What it is |
 | --- | --- |
-| Skills | Guidelines you write, as Markdown. One text for the project (every step receives it) and one for each step. An empty text sends nothing |
+| Skills | Guidelines you write for one step, as Markdown. An empty text sends nothing |
 | Built-in skills | General practices for each step, on by default. Turn them off for a step in its settings |
 | AI Agents | CLI, model, effort, command, extra arguments, permissions and token saving |
-| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Skills**: the skills for every step. |
+| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Knowledge**: business, architecture and coding style, each with the steps that receive it. |
 | Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project, and whether it uses the built-in skills. |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
-Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills of the step > skills of the project > built-in skills.
+Each step also has fixed rules in `server/workflow.js`, e.g. Plan and Review do not change files. The rules of a column are added to them. When instructions disagree: your messages in the task > project rules > project prompt > built-in step rules > rules of the column > prompt of the column > project knowledge > skills of the step > built-in skills.
 
 ### Built-in skills
 
@@ -81,11 +81,13 @@ The texts were written for this board. Their ideas come from [superpowers](https
 
 ## Project knowledge
 
-An agent can study the project folder and describe it for the other agents:
+The **Knowledge** tab of the project settings holds what the agents should know: **Business**, **Architecture** and **Coding Style**. Write or paste each text, choose the steps that receive it, and press **Save**. An empty text sends nothing.
 
-1. Press **Knowledge** next to **Settings** in the header of the project. It has one tab per part: **Project** (business, architecture, coding style), **Plan**, **Coding**, **Review** and **Test** (rules: what the step must always or never do; skills: guides for work that comes back often). The agent takes the role that fits each part, e.g. business analyst for Business and test engineer for Test.
+An agent can also study the project folder and propose these texts:
+
+1. Press **Research** next to **Settings** in the header of the project. It has one tab per part: **Project** (business, architecture, coding style), **Plan**, **Coding**, **Review** and **Test** (rules: what the step must always or never do; skills: guides for work that comes back often). The agent takes the role that fits each part, e.g. business analyst for Business and test engineer for Test.
 2. In a tab, choose what you need and the agent, write in the prompt what to focus on or what the code does not show (**Built-in prompt** shows the fixed part for what you chose), then press **Research**. Each part is researched on its own. Start with the project, because the steps build on it. You can close the dialog meanwhile.
-3. Correct each draft, answer what it lists under "Needs confirmation", and choose the steps that receive it. Delete the drafts you do not want with the trash button, or all of the tab with **Clean Plan drafts**, then press **Apply Plan**. Both buttons act on the tab you are in.
+3. Correct each draft, answer what it lists under "Needs confirmation", and choose the steps that receive it. Delete the drafts you do not want with the trash button, or all of the tab with **Clean Plan drafts**. Press **Apply** on each draft you want: it moves to **Knowledge** in the project settings, where you can change it later. Applied skills are listed there as **Skill guides**; clear the text of one to delete it.
 
 - Steps receive only applied documents. A new draft does not change the version in use until you apply it.
 - Researching again updates the current versions, drafts included, so your corrections are passed on. For one part, the agent also receives the business, architecture and coding style that exist already.
@@ -119,7 +121,7 @@ Everything is in `data/`: `kanban.db` (SQLite) and `uploads/`. To move to anothe
 
 - **Save tokens** on a Claude agent is on by default. The CLI then starts without the MCP servers and skills installed on your computer. On a computer with many of them, one start went from about 32,000 to 18,400 tokens. Turn it off for an agent that needs them, e.g. to read Figma, or add only the server you need with `--mcp-config` in the extra arguments.
 - Plugin hooks still run and may add text, because a hook can also be a protection. Turn off plugins you do not need in the CLI itself.
-- Put a skill in the step that needs it. The text of the project is sent four times per task. Both forms show a rough token count.
+- Put a skill in the step that needs it. Knowledge is sent once for every step you choose. Both forms show a rough token count.
 - Apply only the knowledge documents that the steps really need, and choose a smaller model or effort for the simple steps.
 
 ## Structure
@@ -140,8 +142,8 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/store.js        Data of the page, task states and actions
   js/board.js        Columns and cards
   js/task.js         Task dialog: documents, plan editor, conversation, message box
-  js/projects.js     Project list and form, step settings, folder picker
-  js/knowledge.js    Knowledge dialog of a project
+  js/projects.js     Project list and form with its knowledge, step settings, folder picker
+  js/research.js     Research dialog of a project
   js/settings.js     AI Agents editor
   js/agent-check.js  Dialog that checks the agent CLIs
 test/skills.test.js  Built-in skills, order of the prompt and the switch of each step

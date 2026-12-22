@@ -80,7 +80,7 @@ const ending = (step) => [
  * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
  * skipped, outdated: earlier steps without a document, and those whose document is older than the work before it;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
- * project: with its own prompt, rules and skills, and those of each step, where built_in_skills says whether to send the built-in ones;
+ * project: with its own prompt and rules, and the prompt, rules and skills of each step, where built_in_skills says whether to send the built-in ones;
  * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
 export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log }) {
@@ -94,7 +94,6 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, sk
     own.prompt && section('step_prompt', own.prompt),
     knowledge.length && section('project_knowledge', 'Where this disagrees with the code, trust the code and say so. Nothing under "Needs confirmation" is certain.', knowledge.map((k) => `\n# ${k.name}\n${k.content}`).join('\n')),
     own.skills && section('step_skills', own.skills),
-    project.skills && section('project_skills', project.skills),
     own.built_in_skills && section('built_in_skills', 'General practices for this step. Use the parts that fit the size and kind of this task.', BUILT_IN_SKILLS[step]),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),

@@ -87,21 +87,24 @@ export function listModels(type) {
 }
 
 // ---------- Projects ----------
-/** steps: { plan: { agent_id, prompt, rules, skills, built_in_skills }, coding: … } */
+/** The documents every project can have, with their names. Skill guides are named one by one. */
+export const PROJECT_DOCUMENTS = { business: 'Business', architecture: 'Architecture', coding_style: 'Coding Style' };
+/** steps: { plan: { agent_id, prompt, rules, skills, built_in_skills }, coding: … }; knowledge: the applied documents [{ kind, name, content, steps }] */
 const toProject = (p) => ({
   ...p,
   steps: Object.fromEntries(db.prepare('SELECT step, agent_id, prompt, rules, skills, built_in_skills FROM project_steps WHERE project_id=?').all(p.id).map(({ step, ...row }) => [step, row])),
+  knowledge: db.prepare('SELECT kind, name, content, steps FROM project_knowledge WHERE project_id=? AND content IS NOT NULL ORDER BY name').all(p.id).map((d) => ({ ...d, steps: JSON.parse(d.steps) })),
 });
 export const listProjects = () => db.prepare('SELECT * FROM projects ORDER BY id').all().map(toProject);
 export const getProject = (id) => toProject(need('projects', id, 'Project'));
 
-/** Only the given steps and fields change, but every step of a new project needs an agent */
+/** Only the given steps, fields and knowledge documents change, but every step of a new project needs an agent */
 export const saveProject = db.transaction((id, body) => {
   const cur = id ? need('projects', id, 'Project') : null;
-  const p = { id: 0, name: '', path: '', prompt: '', rules: '', skills: '', ...cur, ...pickText(body, ['name', 'path', 'prompt', 'rules', 'skills']) };
+  const p = { id: 0, name: '', path: '', prompt: '', rules: '', ...cur, ...pickText(body, ['name', 'path', 'prompt', 'rules']) };
   if (p.path !== cur?.path && !(path.isAbsolute(p.path) && isDirectory(p.path))) throw httpError(400, 'Folder does not exist');
   p.name ||= path.basename(p.path) || p.path;
-  p.id = store('projects', ['name', 'path', 'prompt', 'rules', 'skills'], p);
+  p.id = store('projects', ['name', 'path', 'prompt', 'rules'], p);
   for (const step of STEPS) {
     const given = body.steps?.[step] ?? {};
     const { agent_id: agentId } = given;
@@ -109,8 +112,26 @@ export const saveProject = db.transaction((id, body) => {
     setStepFields(p.id, step, pickText(given, ['prompt', 'rules', 'skills']));
     if (given.built_in_skills !== undefined) setStepFields(p.id, step, { built_in_skills: given.built_in_skills ? 1 : 0 });
   }
+  if (body.knowledge !== undefined && !Array.isArray(body.knowledge)) throw httpError(400, 'Invalid knowledge');
+  for (const document of body.knowledge ?? []) setDocument(p.id, document);
   return getProject(p.id);
 });
+/** What the user wrote is applied at once, and a draft that waits for review stays. An empty text removes the document. */
+function setDocument(projectId, document) {
+  const { kind, steps } = document ?? {};
+  const isSkill = kind === 'skill';
+  if (!isSkill && !Object.hasOwn(PROJECT_DOCUMENTS, kind)) throw httpError(400, 'Unknown document');
+  if (!Array.isArray(steps) || steps.some((s) => !STEPS.includes(s))) throw httpError(400, 'Unknown step');
+  const name = isSkill ? text(document.name) : PROJECT_DOCUMENTS[kind];
+  const row = db.prepare('SELECT id, draft FROM project_knowledge WHERE project_id=? AND kind=? AND name=?').get(projectId, kind, name);
+  if (isSkill && !row) throw httpError(404, `The skill guide "${name}" no longer exists`); // only a research creates one
+  const content = text(document.content) || null;
+  const values = [content, JSON.stringify(STEPS.filter((s) => steps.includes(s)))];
+  if (!row) {
+    if (content) db.prepare('INSERT INTO project_knowledge (project_id, kind, name, content, steps) VALUES (?, ?, ?, ?, ?)').run(projectId, kind, name, ...values);
+  } else if (!content && row.draft === null) db.prepare('DELETE FROM project_knowledge WHERE id=?').run(row.id);
+  else db.prepare('UPDATE project_knowledge SET content=?, steps=? WHERE id=?').run(...values, row.id);
+}
 function setStepAgent(projectId, step, agentId) {
   if (!find('agents', agentId)) throw httpError(400, `Choose an AI agent for the ${STEP_NAMES[step]} step`);
   db.prepare('INSERT INTO project_steps (project_id, step, agent_id) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET agent_id=excluded.agent_id').run(projectId, step, agentId);

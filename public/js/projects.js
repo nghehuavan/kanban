@@ -33,7 +33,7 @@ export async function loadTasks() {
 
 /** The same form adds a project (no argument) or changes one */
 export function openProject(project) {
-  const p = project || { name: '', path: '', prompt: '', rules: '', skills: '', steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: (S.agents.find((a) => a.is_preferred) || S.agents[0])?.id }])) };
+  const p = project || { name: '', path: '', prompt: '', rules: '', knowledge: [], steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: (S.agents.find((a) => a.is_preferred) || S.agents[0])?.id }])) };
   const folder = el('input', { id: 'project-dir', class: 'input', value: p.path, placeholder: 'Full path of the folder' });
   const choose = el('button', { class: 'button', type: 'button', onclick: async () => {
     const dir = await chooseFolder(folder.value.trim());
@@ -46,10 +46,9 @@ export function openProject(project) {
     S.agents.map((a) => el('option', { value: a.id, selected: a.id === p.steps[step].agent_id }, a.name)))]));
   const prompt = el('textarea', { rows: 5, placeholder: 'What every step should know about this project…' }, p.prompt);
   const rules = el('textarea', { rows: 5, placeholder: 'Rules every step must follow in this project…' }, p.rules);
-  const skills = skillsField(p.skills, { rows: 16, help: 'Sent to every step in this project, so keep only what all of them need. For one step, use the settings button of its column. The skills and rules of a step win over these.' });
-  const skillsPane = el('div', { class: 'form-stack' }, skills.node);
+  const knowledge = knowledgePane(p.knowledge);
   const body = () => ({
-    path: folder.value.trim(), name: name.value.trim(), prompt: prompt.value.trim(), rules: rules.value.trim(), skills: skills.value(),
+    path: folder.value.trim(), name: name.value.trim(), prompt: prompt.value.trim(), rules: rules.value.trim(), knowledge: knowledge.changes(),
     steps: Object.fromEntries(STEPS.map((step) => [step, { agent_id: Number(agents[step].value) || null }])),
   });
   const save = el('button', { class: 'button is-link', type: 'submit', form: 'project-form' }, project ? 'Save' : 'Add project');
@@ -72,7 +71,7 @@ export function openProject(project) {
       await selectProject(saved.id);
       syncTask(); // an open task shows the agent of its project
     }).catch(() => {}); // api() already showed the reason
-  } }, tabs('Project settings', [{ name: 'General', node: general }, { name: 'Skills', node: skillsPane }]), general, skillsPane);
+  } }, tabs('Project settings', [{ name: 'General', node: general }, { name: 'Knowledge', node: knowledge.node }]), general, knowledge.node);
   const initial = JSON.stringify(body());
   const remove = project ? [el('button', { class: 'button is-quiet is-del', type: 'button', onclick: () => deleteProject(project) }, icon('trash'), el('span', {}, 'Delete project')), el('span', { class: 'spacer' })] : [];
   openModal(project ? 'Project settings' : 'Add project', [form], [...remove, cancelButton(), save],
@@ -86,7 +85,7 @@ export function openStep(project, step) {
   const prompt = el('textarea', { rows: 5, placeholder: `How the agent should do the ${name} step…` }, own.prompt);
   const rules = el('textarea', { rows: 5, placeholder: `Rules the ${name} step must follow…` }, own.rules);
   const builtIn = fold({ name: 'Built-in rules', iconName: 'info', count: 'Always sent', open: false }, [el('p', { class: 'built-in-rules' }, S.stepRules[step])]);
-  const skills = skillsField(own.skills, { rows: 10, help: `Sent only to the ${name} step in this project. They win over the skills of the project and the built-in skills.` });
+  const skills = skillsField(own.skills, { rows: 10, help: `Sent only to the ${name} step in this project. They win over the built-in skills.` });
   const useBuiltIn = el('input', { type: 'checkbox', class: 'switch is-safe', checked: !!own.built_in_skills });
   const useBuiltInRow = el('label', { class: 'switch-row' },
     el('span', {}, el('span', { class: 'switch-title' }, 'Use built-in skills'),
@@ -122,11 +121,12 @@ async function deleteProject(project) {
   await selectProject(null);
 }
 
-// ---------- Skills: a text for the project and one for each step ----------
+// ---------- Knowledge of a project and skills of a step ----------
 /** A rough count: about 4 plain characters per token, and fewer for accented letters and other scripts */
 const countTokens = (text) => Math.ceil([...text].reduce((sum, c) => sum + (c.charCodeAt(0) < 128 ? 0.25 : 0.7), 0));
-function skillsField(value, { rows, help }) {
-  const input = el('textarea', { rows, placeholder: 'Paste or write the skills here, in Markdown…' }, value);
+/** A large text with its token count. more: what stands below it */
+function longField(label, value, { rows, placeholder, help, more }) {
+  const input = el('textarea', { rows, placeholder }, value);
   const count = el('p', { class: 'help', 'aria-live': 'polite' });
   const show = () => {
     const tokens = countTokens(input.value.trim());
@@ -134,7 +134,40 @@ function skillsField(value, { rows, help }) {
   };
   input.addEventListener('input', show);
   show();
-  return { node: field('Skills', input, { extra: el('div', {}, el('p', { class: 'help' }, help), count) }), value: () => input.value.trim() };
+  return { node: field(label, input, { extra: el('div', {}, el('p', { class: 'help' }, help), count, more) }), value: () => input.value.trim() };
+}
+const skillsField = (value, { rows, help }) => longField('Skills', value, { rows, help, placeholder: 'Paste or write the skills here, in Markdown…' });
+
+const DOCUMENTS = {
+  business: { name: 'Business', help: 'What the system does for its users, its terms, flows and rules.' },
+  architecture: { name: 'Architecture', help: 'How the system is built and where new code belongs.' },
+  coding_style: { name: 'Coding Style', help: 'The conventions the code follows, with good examples and commands.' },
+};
+/** The documents the steps receive. changes() has only what the user changed, so a document applied meanwhile is not overwritten. */
+function knowledgePane(documents) {
+  const editors = Object.entries(DOCUMENTS).map(([kind, { name, help }]) => documentEditor(
+    documents.find((d) => d.kind === kind) || { kind, name, content: '', steps: S.researchPrompt.kinds.project[kind].steps }, { rows: 8, help }));
+  const guides = documents.filter((d) => d.kind === 'skill').map((d) => {
+    const editor = documentEditor(d, { rows: 10, help: 'Clear the text to delete this guide.' });
+    return { ...editor, node: fold({ name: d.name, iconName: 'spark', count: d.steps.map((s) => STEP_NAMES[s]).join(', ') || 'Not sent', open: false }, [editor.node]).node };
+  });
+  const node = el('div', { class: 'form-stack' },
+    el('p', { class: 'help' }, 'What the agents should know about this project. Write it here, or let an agent propose it with Research at the top of the board. Where it disagrees with the code, the agents trust the code.'),
+    editors.map((e) => e.node),
+    guides.length ? el('div', {}, el('div', { class: 'label' }, 'Skill guides'), el('p', { class: 'help' }, 'Guides from Research for work that comes back often.'), guides.map((e) => e.node)) : null);
+  return { node, changes: () => [...editors, ...guides].map((e) => e.change()).filter(Boolean) };
+}
+function documentEditor(d, { rows, help }) {
+  const boxes = STEPS.map((step) => el('input', { type: 'checkbox', value: step, checked: d.steps.includes(step) }));
+  const text = longField(d.name, d.content, { rows, help, placeholder: 'Paste or write it here, in Markdown…',
+    more: el('div', { class: 'knowledge-steps', role: 'group', 'aria-label': `Steps that receive ${d.name}` }, el('span', { class: 'muted' }, 'Sent to'), boxes.map((box) => el('label', {}, box, STEP_NAMES[box.value]))) });
+  const saved = text.value();
+  const change = () => {
+    const content = text.value(), steps = boxes.filter((b) => b.checked).map((b) => b.value);
+    const isSame = content === saved && (!content || steps.join() === d.steps.join()); // the steps of an empty text do not matter
+    return isSame ? null : { kind: d.kind, name: d.name, content, steps };
+  };
+  return { node: text.node, change };
 }
 
 // ---------- Folder picker: resolves to the chosen path, or null when cancelled ----------

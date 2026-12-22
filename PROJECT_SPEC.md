@@ -77,7 +77,7 @@ public/
   js/board.js          Năm cột, thẻ, kéo thả, tạo task
   js/task.js           Dialog chi tiết task: tài liệu, sửa plan, hội thoại, ô nhập
   js/projects.js       Danh sách và form project, form của bước, bộ chọn thư mục
-  js/knowledge.js      Hộp thoại Knowledge của project
+  js/research.js       Hộp thoại Research của project
   js/settings.js       Trình sửa AI agent
 test/skills.test.js    Skill có sẵn, thứ tự prompt, công tắc của từng bước
 data/                  kanban.db, uploads/ (không commit)
@@ -90,9 +90,9 @@ data/                  kanban.db, uploads/ (không commit)
 | Khái niệm | Trả lời câu hỏi | Nội dung chính |
 | --- | --- | --- |
 | **AI Agent** | Chạy bằng gì? | CLI, model, effort, quyền |
-| **Skill** | Theo hướng dẫn nào? | Hướng dẫn Markdown: có sẵn cho từng bước, hoặc do người dùng viết cho cả project hay cho một bước |
+| **Skill** | Theo hướng dẫn nào? | Hướng dẫn Markdown: có sẵn cho từng bước, hoặc do người dùng viết cho một bước |
 | **Bước** | Được làm gì, trả về gì? | Rule cố định trong mã; mỗi project thêm được prompt, rule và skill riêng |
-| **Project** | Làm ở đâu, mỗi bước dùng gì? | Thư mục, prompt, rule và skill chung; mỗi bước một agent |
+| **Project** | Làm ở đâu, mỗi bước dùng gì? | Thư mục, prompt, rule và kiến thức chung; mỗi bước một agent |
 | **Task** | Làm việc gì? | Tiêu đề, mô tả; đổi được agent cho từng bước |
 
 ```
@@ -103,7 +103,7 @@ Project 1 ──< 4 project_steps >── 1 Agent        (agent mặc định c�
       1 ──< n messages
 ```
 
-**Thứ tự ưu tiên khi các chỉ dẫn mâu thuẫn:** lời người dùng trong task > rule của project > prompt của project > rule cố định của bước > rule riêng của bước > prompt của bước > kiến thức dự án > skill của bước > skill của project > skill có sẵn.
+**Thứ tự ưu tiên khi các chỉ dẫn mâu thuẫn:** lời người dùng trong task > rule của project > prompt của project > rule cố định của bước > rule riêng của bước > prompt của bước > kiến thức dự án > skill của bước > skill có sẵn.
 
 Ràng buộc khi xóa:
 
@@ -174,11 +174,10 @@ Skill là hướng dẫn Markdown được chèn vào prompt, gồm skill có s�
 
 | Nơi nhập | Lưu ở | Gửi cho |
 | --- | --- | --- |
-| Tab **Skills** trong form project | `projects.skills` | Cả bốn bước |
 | Ô **Skills** trong form của bước | `project_steps.skills` | Chỉ bước đó |
 | Có sẵn, không nhập | `server/skills/<bước>.md` | Chỉ bước đó, khi `project_steps.built_in_skills` = 1 |
 
-- Skill của bước thắng skill của project, và cả hai thắng skill có sẵn. Ô rỗng thì không gửi gì.
+- Skill của bước thắng skill có sẵn. Ô rỗng thì không gửi gì.
 - Skill có sẵn mô tả cách làm chung, không phụ thuộc ngôn ngữ hay framework, tối đa 60 dòng mỗi file. Mặc định bật cho mọi project, kể cả project đã có; form của bước có công tắc **Use built-in skills** và phần xem nội dung chỉ đọc.
 - File skill có sẵn được đọc một lần khi server khởi động.
 - Dưới mỗi ô có số token ước tính.
@@ -193,7 +192,7 @@ Skill là hướng dẫn Markdown được chèn vào prompt, gồm skill có s�
 | `prompt` | Tùy chọn. Chỉ dẫn cho mọi bước, thắng mọi rule và prompt của bước, và skill, nhưng không thắng `rules` của project; rỗng thì không gửi |
 | `steps` | `{ plan, coding, review, test }`, mỗi bước gồm `agent_id`, `prompt`, `rules`, `skills` và `built_in_skills` |
 | `steps.*.agent_id` | Bắt buộc cho cả bốn bước khi tạo, phải tồn tại |
-| `skills` | Tùy chọn. Skill cho mọi bước; rỗng thì không gửi |
+| `knowledge` | Tùy chọn. Danh sách `{ kind, name, content, steps }`. Chỉ tài liệu có trong request thay đổi, và có hiệu lực ngay; `content` rỗng thì xóa. Bản nháp đang chờ được giữ. `skill` chỉ sửa hoặc xóa được, không tạo mới. Khi đọc, trả về các tài liệu đã áp dụng |
 | `steps.*.prompt`, `steps.*.rules`, `steps.*.skills` | Tùy chọn. Chỉ gửi cho bước đó; rỗng thì không gửi |
 | `steps.*.built_in_skills` | Tùy chọn. Nhận true/false, trả về 1/0. Mặc định 1 = gửi skill có sẵn của bước |
 
@@ -229,7 +228,7 @@ Mỗi bước của task dùng agent của project, trừ khi người dùng ch�
 
 ### Kiến thức dự án
 
-Agent đọc thư mục project và viết năm loại tài liệu: `business`, `architecture`, `coding_style` (mỗi loại một tài liệu), `rules` (tối đa một tài liệu cho mỗi bước) và `skill` (tối đa khoảng 8, cho mọi bước). Tài liệu chỉ thuộc một project, lưu trong DB, không ghi vào thư mục mã nguồn.
+Người dùng nhập Business, Architecture và Coding Style trong tab **Knowledge** của form project. Agent cũng có thể đề xuất chúng qua hộp thoại **Research**: đọc thư mục project và viết năm loại tài liệu: `business`, `architecture`, `coding_style` (mỗi loại một tài liệu), `rules` (tối đa một tài liệu cho mỗi bước) và `skill` (tối đa khoảng 8, cho mọi bước). Tài liệu chỉ thuộc một project, lưu trong DB, không ghi vào thư mục mã nguồn.
 
 | Loại | Vai của agent khi viết | Bước nhận mặc định |
 | --- | --- | --- |
@@ -245,7 +244,7 @@ Vai theo bước (`STEP_AUTHORS`): Plan là software architect, Coding là softw
 - Tạo lại gửi kèm bản hiện có của phần được chọn (bản nháp nếu có) để cập nhật; Business, Architecture, Coding Style không được chọn và tên các skill của bước khác được gửi làm nền. Kết quả giống bản đang dùng thì không tạo nháp mà ghi `Still up to date`. Không đổi `content` và `steps`. Skill được đề xuất mà chưa từng áp dụng bị thay bằng đề xuất mới.
 - `rules` không nằm trong `project_knowledge`: bản nháp là `project_steps.rules_draft`, Apply ghi vào `project_steps.rules`, tức ô Rules của bước. Id qua API là `rules-<bước>`. Prompt gửi kèm `STEP_RULES` để agent không lặp lại.
 - Agent trả mọi tài liệu trong tin nhắn cuối, mỗi tài liệu giữa `<knowledge_document kind="…">` và `</knowledge_document>`. Thiếu một loại đã chọn thì lượt chạy là `error`, các loại khác vẫn lưu. Riêng việc không có skill hoặc rule nào chỉ là ghi chú.
-- Mỗi project chạy một lượt tại một thời điểm. Trong lúc chạy không sửa được tài liệu (409). Trạng thái lượt chạy chỉ nằm trong bộ nhớ.
+- Mỗi project chạy một lượt tại một thời điểm. Trong lúc chạy không áp dụng hay xóa được bản nháp (409); form project vẫn lưu được. Trạng thái lượt chạy chỉ nằm trong bộ nhớ.
 - Claude luôn chạy không auto-approve, chỉ có công cụ `Read,Grep,Glob`, không có MCP và bị chặn đọc `.env`, khóa, credentials, `secrets/`. Với Antigravity, đây chỉ là chỉ dẫn trong prompt.
 
 ## 7. Task và quy trình
@@ -334,7 +333,7 @@ Mỗi phần nằm trong một thẻ. Phần không có dữ liệu thì bỏ. M
 
 | Thứ tự | Thẻ | Nội dung |
 | --- | --- | --- |
-| 1 | `role` | Bước đang làm, ngôn ngữ và quy tắc ưu tiên: từ 2 đến 10, phần đứng trước thắng; `user_input` thắng tất cả |
+| 1 | `role` | Bước đang làm, ngôn ngữ và quy tắc ưu tiên: từ 2 đến 9, phần đứng trước thắng; `user_input` thắng tất cả |
 | 2 | `project_rules` | Rule của project. Thắng mọi phần khác trừ `user_input` |
 | 3 | `project_prompt` | Prompt của project. Thắng rule và prompt của bước, và skill |
 | 4 | `step_rules` | Rule cố định của bước. Thắng rule riêng, prompt của bước và skill |
@@ -342,17 +341,16 @@ Mỗi phần nằm trong một thẻ. Phần không có dữ liệu thì bỏ. M
 | 6 | `step_prompt` | Prompt riêng của bước trong project |
 | 7 | `project_knowledge` | Kiến thức dự án đã áp dụng cho bước. Thắng skill |
 | 8 | `step_skills` | Skill của bước |
-| 9 | `project_skills` | Skill của project |
-| 10 | `built_in_skills` | Skill có sẵn của bước, khi đang bật |
-| 11 | `task` | Tiêu đề, mô tả |
-| 12 | `document name="plan.md"`, `document name="coding.md"`… | Tài liệu của các bước trước |
-| 13 | `earlier_steps` | Các bước trước bị bỏ qua hoặc đã cũ |
-| 14 | `returned_work` | Báo cáo của bước đã trả task về |
-| 15 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
-| 16 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
-| 17 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
-| 18 | `attached_files` | Đường dẫn file đính kèm |
-| 19 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
+| 9 | `built_in_skills` | Skill có sẵn của bước, khi đang bật |
+| 10 | `task` | Tiêu đề, mô tả |
+| 11 | `document name="plan.md"`, `document name="coding.md"`… | Tài liệu của các bước trước |
+| 12 | `earlier_steps` | Các bước trước bị bỏ qua hoặc đã cũ |
+| 13 | `returned_work` | Báo cáo của bước đã trả task về |
+| 14 | `previous_run` | Có khi chạy lại, kèm kết quả lần trước |
+| 15 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
+| 16 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
+| 17 | `attached_files` | Đường dẫn file đính kèm |
+| 18 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
 
 ### Quy ước dòng cuối
 
@@ -453,7 +451,6 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `POST /api/projects/:id/knowledge/generate` | `{ kinds, rule_steps?, skill_steps?, agent_id, prompt }`. Tạo bản nháp. Thiếu danh sách bước thì tạo cho cả bốn bước |
 | `POST /api/projects/:id/knowledge/stop` | Dừng agent |
 | `PUT /api/projects/:id/knowledge/:documentId` | `{ content, steps }`. Áp dụng tài liệu |
-| `DELETE /api/projects/:id/knowledge/:documentId` | Xóa tài liệu |
 | `DELETE /api/projects/:id/knowledge/:documentId/draft` | Bỏ bản nháp |
 | `GET /api/models/:type` | Danh sách model `[{ id, label }]` |
 | `GET /api/meta` | `{ home, step_rules, built_in_skills, research_prompt, dev }` |
@@ -481,7 +478,7 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
   "name": "Shop",
   "prompt": "Use Vietnamese in user-facing text.",
   "rules": "Do not add new packages.",
-  "skills": "",
+  "knowledge": [{ "kind": "business", "content": "Sells shoes online.", "steps": ["plan", "review", "test"] }],
   "steps": {
     "plan": { "agent_id": 1, "prompt": "", "rules": "", "skills": "" },
     "coding": { "agent_id": 2, "skills": "# Laravel\n- Use Form Requests." },
@@ -526,7 +523,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 ```
 ┌──────────┬──────────────────────────────────────────────────────┐
-│ AI Kanban│ Tên project   /duong/dan         Knowledge  Settings │
+│ AI Kanban│ Tên project   /duong/dan          Research  Settings │
 │ PROJECTS ├──────────┬──────────┬──────────┬──────────┬──────────┤
 │  Shop    │ Plan  +  │ Coding   │ Review   │ Test     │ Done     │
 │  Blog    │ agent    │ agent    │ agent    │ agent    │          │
@@ -552,9 +549,9 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Trình sửa AI Agents:** danh sách và ô tìm bên trái, form bên phải. Mỗi mục giữ bản nháp riêng và hiện `Unsaved`. Đóng khi còn thay đổi thì hỏi lại.
 
-**Hộp thoại Knowledge** mở bằng nút có icon và chữ `Knowledge`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding Style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt, prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách tài liệu riêng. Tab hiện số tài liệu, và icon quay khi phần đó đang chạy; mỗi tài liệu sửa được, chọn được bước nhận, và bản nháp có nút xóa ngay trên dòng tên (bản đang dùng, nếu có, được giữ). Chân hộp thoại có **Clean <phần> drafts** và **Apply <phần> (n)**, chỉ tác động lên tab đang mở và luôn hỏi lại. Không có nút cho tất cả các phần. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
+**Hộp thoại Research** mở bằng nút có icon và chữ `Research`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding Style), Plan, Coding, Review, Test (Rules, Skills). Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt, prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách bản nháp riêng. Tab hiện số bản nháp, và icon quay khi phần đó đang chạy; mỗi bản nháp sửa được, chọn được bước nhận, và có nút **Apply** và nút xóa ngay trên dòng tên. Apply đưa nội dung vào Knowledge của project (rule thì vào ô Rules của bước), hỏi lại khi thay bản đang dùng, rồi bản nháp biến mất khỏi hộp thoại. Chân hộp thoại có **Clean <phần> drafts**, chỉ tác động lên tab đang mở và luôn hỏi lại. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
 
-**Form project** có hai tab, dùng chung một nút Save. Tab **Skills** chứa một ô nhập skill cho mọi bước. Tab **General**: thư mục và nút Choose, tên, bốn ô chọn agent, prompt, rule.
+**Form project** có hai tab, dùng chung một nút Save. Tab **Knowledge**: ba ô Business, Architecture, Coding Style, mỗi ô có số token ước tính và các bước nhận; bên dưới là các skill đã áp dụng từ Research (**Skill guides**), nếu có. Tab **General**: thư mục và nút Choose, tên, bốn ô chọn agent, prompt, rule.
 
 **Form của bước:** prompt, rule, rule cố định (chỉ đọc, thu gọn), ô nhập skill của bước đó, công tắc **Use built-in skills** và nội dung skill có sẵn (chỉ đọc, thu gọn).
 
@@ -602,7 +599,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 
 - [ ] Hai agent cùng cấu hình có tên khác nhau nhờ hậu tố `_2`.
 - [ ] Không xóa được agent đang là mặc định của một bước. Xóa agent chỉ được task chọn thì task quay về agent của project.
-- [ ] Prompt của mỗi bước chỉ chứa skill, prompt và rule của bước đó, cùng skill, prompt và rule của project nếu có nội dung.
+- [ ] Prompt của mỗi bước chỉ chứa skill, prompt và rule của bước đó, cùng prompt, rule và kiến thức của project gửi cho bước đó nếu có nội dung.
 - [ ] Project mới không có skill nào do người dùng viết, và bật skill có sẵn ở cả bốn bước.
 - [ ] Tắt skill có sẵn của một bước thì chỉ prompt của bước đó bỏ thẻ `built_in_skills`.
 - [ ] Không lưu được project khi một bước thiếu agent, hoặc thư mục không tồn tại.
@@ -610,6 +607,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 **Kiến thức dự án**
 
 - [ ] Bản nháp không xuất hiện trong prompt. Sau khi Apply, chỉ các bước đã chọn nhận được.
+- [ ] Nhập trong tab Knowledge rồi Save thì có hiệu lực ngay; xóa trống thì không gửi nữa.
 - [ ] Tạo lại không đổi bản đang dùng.
 - [ ] Agent Claude không ghi được file dù bật auto-approve.
 - [ ] Xóa project khi đang tạo thì dừng agent và xóa tài liệu.
@@ -649,7 +647,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ chưa có `rules`, `skills` và bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ còn `skills` thì bỏ cột đó. Bảng `projects` cũ chưa có `rules`, bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS agents (
@@ -670,8 +668,7 @@ CREATE TABLE IF NOT EXISTS projects (
   name TEXT NOT NULL,
   path TEXT NOT NULL,
   prompt TEXT NOT NULL DEFAULT '',
-  rules TEXT NOT NULL DEFAULT '',
-  skills TEXT NOT NULL DEFAULT ''
+  rules TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS project_steps (
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -817,7 +814,7 @@ const ending = (step) => [
  * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
  * skipped, outdated: earlier steps without a document, and those whose document is older than the work before it;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
- * project: with its own prompt, rules and skills, and those of each step, where built_in_skills says whether to send the built-in ones;
+ * project: with its own prompt and rules, and the prompt, rules and skills of each step, where built_in_skills says whether to send the built-in ones;
  * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
  */
 export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log }) {
@@ -831,7 +828,6 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, sk
     own.prompt && section('step_prompt', own.prompt),
     knowledge.length && section('project_knowledge', 'Where this disagrees with the code, trust the code and say so. Nothing under "Needs confirmation" is certain.', knowledge.map((k) => `\n# ${k.name}\n${k.content}`).join('\n')),
     own.skills && section('step_skills', own.skills),
-    project.skills && section('project_skills', project.skills),
     own.built_in_skills && section('built_in_skills', 'General practices for this step. Use the parts that fit the size and kind of this task.', BUILT_IN_SKILLS[step]),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),

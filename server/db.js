@@ -33,8 +33,7 @@ const SCHEMA = `
     name TEXT NOT NULL,
     path TEXT NOT NULL,
     prompt TEXT NOT NULL DEFAULT '',
-    rules TEXT NOT NULL DEFAULT '',
-    skills TEXT NOT NULL DEFAULT ''  -- sent to every step
+    rules TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS project_steps (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -96,12 +95,14 @@ const SCHEMA = `
 `;
 
 /** CREATE TABLE IF NOT EXISTS does not change a table that is already there. */
-function addMissingColumns() {
+function updateColumns() {
   const text = "TEXT NOT NULL DEFAULT ''";
-  for (const [table, name, type] of [['projects', 'rules', text], ['projects', 'skills', text], ['project_steps', 'skills', text], ['agents', 'lean', 'INTEGER NOT NULL DEFAULT 1'], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['project_steps', 'rules_draft', 'TEXT'], ['project_steps', 'built_in_skills', 'INTEGER NOT NULL DEFAULT 1'], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
+  for (const [table, name, type] of [['projects', 'rules', text], ['project_steps', 'skills', text], ['agents', 'lean', 'INTEGER NOT NULL DEFAULT 1'], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['project_steps', 'rules_draft', 'TEXT'], ['project_steps', 'built_in_skills', 'INTEGER NOT NULL DEFAULT 1'], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
     const exists = db.pragma(`table_info(${table})`).some((c) => c.name === name);
     if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
+  // The project itself has no skills any more, only its steps
+  if (db.pragma('table_info(projects)').some((c) => c.name === 'skills')) db.exec('ALTER TABLE projects DROP COLUMN skills');
   if (db.pragma('table_info(messages)').some((c) => c.name === 'final')) return;
   // Older messages do not say how a run ended: take the last one of the agent before the user wrote again
   db.exec(`
@@ -115,7 +116,7 @@ function addMissingColumns() {
 db.transaction(() => {
   const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agents'").get();
   db.exec(SCHEMA);
-  addMissingColumns();
+  updateColumns();
   // Model and effort are left to each CLI's own settings
   if (isNew) db.exec("INSERT INTO agents (name, type, command, auto_approve) VALUES ('claude_default', 'claude', 'claude', 1), ('agy_default', 'antigravity', 'agy', 1)");
 })();

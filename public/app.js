@@ -5,13 +5,13 @@ import { openAgents } from './js/settings.js';
 import { openAgentCheck } from './js/agent-check.js';
 import { renderBoard } from './js/board.js';
 import { openProject, selectProject, loadTasks, isPickerOpen, closePicker } from './js/projects.js';
-import { openKnowledge, onKnowledge, syncKnowledge } from './js/knowledge.js';
+import { openResearch, onResearch, syncResearch } from './js/research.js';
 import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task.js';
 
 paintIcons();
 $('#btn-agents').onclick = openAgents;
 $('#btn-add-project').onclick = () => openProject();
-$('#btn-knowledge').onclick = () => openKnowledge(currentProject());
+$('#btn-research').onclick = () => openResearch(currentProject());
 $('#btn-project-settings').onclick = () => openProject(currentProject());
 document.addEventListener('settings-changed', () => { renderBoard(); syncTask(); });
 
@@ -36,14 +36,14 @@ function connect() {
     if (connectedBefore && S.dev) return location.reload(); // nodemon restarted the server after a change
     // Catch up on what happened while disconnected
     if (connectedBefore && currentProject()) { loadTasks().catch(() => {}); syncTask(); }
-    if (connectedBefore) syncKnowledge();
+    if (connectedBefore) syncResearch();
     connectedBefore = true;
   };
   ws.onmessage = (e) => {
     const { type, payload } = JSON.parse(e.data);
     if (type === 'task' && payload.project_id === S.projectId) { S.tasks.set(payload.id, payload); renderBoard(); }
     if (type === 'task_deleted' && S.tasks.delete(payload.id)) renderBoard();
-    if (type === 'knowledge') return onKnowledge(payload);
+    if (type === 'knowledge') return onResearch(payload);
     onEvent(type, payload);
   };
   ws.onclose = () => setTimeout(connect, S.dev ? 300 : 1500);
