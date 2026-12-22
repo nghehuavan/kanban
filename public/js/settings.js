@@ -1,12 +1,13 @@
 // Editors for AI agents, skills and AI brains: item list on the left, form on the right
 import { S, STEPS, STEP_NAMES, reload, reloadAll } from './state.js';
-import { $, el, icon, api, field, autoGrow, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter } from './ui.js';
-import { skillPicker, groupOptions } from './skill-picker.js';
+import { $, el, icon, api, field, autoGrow, withLoading, toast, openModal, askConfirm, requiredField, submitOnEnter, fold } from './ui.js';
+import { skillPicker, groupOptions, groupIcon } from './skill-picker.js';
 import { brainForm } from './brain-form.js';
 
 /**
  * cfg: { title, noun, key (list in S), url, blank(), form(item) -> { form, focus, label(), sub(), body(), validate(), shown? },
- *        sections?() -> [{ name, has(item), remove? }], deleteNote?(item) }
+ *        sections?() -> [{ name, has(item), icon?, remove? }], deleteNote?(item) }
+ * Sections with an icon are shown as collapsible groups.
  * Items with is_default cannot be deleted; their button restores the original content instead.
  */
 function openEditor(cfg) {
@@ -14,6 +15,7 @@ function openEditor(cfg) {
   const search = el('input', { class: 'input is-small', type: 'search', placeholder: 'Search', 'aria-label': `Search ${noun}s` });
   const items = el('div', { class: 'role-items' });
   const pane = el('div', { class: 'role-pane' });
+  const collapsed = new Set(); // names of the closed sections
   let active = null;
   const add = el('button', { class: 'button is-quiet', onclick: () => {
     const entry = createEntry(cfg.blank());
@@ -58,6 +60,12 @@ function openEditor(cfg) {
       if (!nodes.length && (q || !s.remove)) return [];
       const remove = !nodes.length && s.remove
         ? el('button', { class: 'button is-small is-quiet is-del', title: 'Delete group', 'aria-label': `Delete group ${s.name}`, onclick: async () => { await s.remove(); renderList(); } }, icon('trash')) : null;
+      if (s.icon) {
+        return [fold({
+          name: s.name, iconName: s.icon, count: nodes.length, action: remove, open: !!q || !collapsed.has(s.name),
+          onToggle: (open) => { if (!q) open ? collapsed.delete(s.name) : collapsed.add(s.name); },
+        }, nodes).node];
+      }
       return [...(s.name ? [el('div', { class: 'role-section' }, s.name, remove)] : []), ...nodes];
     }));
   }
@@ -82,6 +90,7 @@ function openEditor(cfg) {
     await settingsChanged();
     setItem(entry, saved);
     entries.sort((a, b) => !!a.item.id - !!b.item.id || position(a) - position(b));
+    collapsed.delete(cfg.sections?.().find((s) => s.has(saved))?.name); // keep the saved item visible
     renderList();
     if (active === entry) select(entry);
     toast(message, 'is-success');
@@ -154,6 +163,7 @@ export const openSkills = () => openEditor({
   blank: () => ({ name: '', group_id: S.groups[0].id, content: '' }),
   sections: () => S.groups.map((g) => ({
     name: g.name,
+    icon: groupIcon(g),
     has: (s) => s.group_id === g.id,
     remove: g.is_default ? null : async () => { await api('DELETE', `/api/skill-groups/${g.id}`); await reload('groups'); },
   })),

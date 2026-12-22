@@ -1,13 +1,21 @@
 // Choose many skills: search, filter by group, and create a custom skill on the spot.
 // Used by agents and projects.
 import { S, reload } from './state.js';
-import { el, icon, api, field, requiredField, withLoading, toast } from './ui.js';
+import { el, icon, api, field, requiredField, withLoading, toast, fold } from './ui.js';
 
 export const groupOptions = (selected) => S.groups.map((g) => el('option', { value: g.id, selected: g.id === selected }, g.name));
+
+const GROUP_ICONS = {
+  Plan: 'list', Coding: 'code', Review: 'eye', Test: 'flask',
+  Frontend: 'monitor', Backend: 'server', Database: 'database', Mobile: 'phone',
+};
+export const groupIcon = (group) => (group.is_default && GROUP_ICONS[group.name]) || 'folder';
 
 /** note(skill) returns an optional remark, e.g. "Already in Coding Agent" */
 export function skillPicker(selectedIds, { help, note = () => '' }) {
   const chosen = new Set(selectedIds);
+  // Groups with a selected skill start open
+  const opened = new Set(S.skills.filter((s) => chosen.has(s.id)).map((s) => s.group_id));
   const search = el('input', { class: 'input is-small', type: 'search', placeholder: 'Search skills', 'aria-label': 'Search skills' });
   const filter = el('select', { 'aria-label': 'Filter by group' });
   const count = el('span', { class: 'muted' });
@@ -26,18 +34,32 @@ export function skillPicker(selectedIds, { help, note = () => '' }) {
     const q = search.value.trim().toLowerCase();
     const shown = S.skills.filter((s) => s.name.toLowerCase().includes(q)
       && (!filter.value || (filter.value === 'chosen' ? chosen.has(s.id) : s.group_id === Number(filter.value))));
-    list.replaceChildren(...(shown.length ? shown.map(row) : [el('p', { class: 'muted' }, 'No matching skills')]));
+    const filtering = !!(q || filter.value);
+    const groups = S.groups.filter((g) => shown.some((s) => s.group_id === g.id));
+    list.replaceChildren(...(groups.length
+      ? groups.map((g) => groupNode(g, shown.filter((s) => s.group_id === g.id), filtering))
+      : [el('p', { class: 'muted' }, 'No matching skills')]));
   }
-  function row(s) {
+  function groupNode(g, skills, filtering) {
+    const all = S.skills.filter((s) => s.group_id === g.id);
+    const countText = () => `${all.filter((s) => chosen.has(s.id)).length}/${all.length}`;
+    const group = fold({
+      name: g.name, iconName: groupIcon(g), count: countText(), open: filtering || opened.has(g.id),
+      // Groups are forced open while filtering, so only remember toggles of the full list
+      onToggle: (open) => { if (!filtering) open ? opened.add(g.id) : opened.delete(g.id); },
+    }, skills.map((s) => row(s, () => group.setCount(countText()))));
+    return group.node;
+  }
+  function row(s, onChange) {
     const box = el('input', { type: 'checkbox', checked: chosen.has(s.id), onchange: () => {
       box.checked ? chosen.add(s.id) : chosen.delete(s.id);
       count.textContent = `${chosen.size} selected`;
+      onChange();
     } });
     const remark = note(s);
     return el('label', { class: 'skill-row', title: s.content.slice(0, 400) }, box, el('span', { class: 'skill-name' }, s.name),
       remark ? el('span', { class: 'muted' }, remark) : null,
-      s.is_default ? null : el('span', { class: 'tag is-custom' }, 'Custom'),
-      el('span', { class: 'tag' }, s.group_name));
+      s.is_default ? null : el('span', { class: 'tag is-custom' }, 'Custom'));
   }
   function openCreator() {
     const name = el('input', { placeholder: 'e.g. Company API rules' });
@@ -50,6 +72,7 @@ export function skillPicker(selectedIds, { help, note = () => '' }) {
         const skill = await api('POST', '/api/skills', { name: name.value, group_id: Number(group.value), content: content.value });
         await reload('skills');
         chosen.add(skill.id);
+        opened.add(skill.group_id);
         closeCreator();
         search.value = ''; filter.value = '';
         render(); changed();

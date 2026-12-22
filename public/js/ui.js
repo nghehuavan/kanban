@@ -28,6 +28,11 @@ const ICONS = {
   loading: '<path d="M21 12a9 9 0 1 1-6-8.5"/>',
   question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>',
   warning: '<path d="M12 4L2.5 20h19zM12 10v4M12 17h.01"/>',
+  chevron: '<path d="M9 6l6 6-6 6"/>',
+  monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/>',
+  database: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  phone: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 };
 
@@ -93,6 +98,21 @@ export function md(text) {
       .replace(/(^|\s)@([\w./\-]+)/g, '$1<span class="mention">@$2</span>')
       .split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>')}</p>`).join('');
   }).join('');
+}
+
+/** Collapsible group: chevron, icon, name and count, with indented children. action: optional button beside the header */
+export function fold({ name, iconName, count, open, onToggle, action }, children) {
+  const counter = el('span', { class: 'fold-count' });
+  const head = el('button', { class: 'fold-toggle', type: 'button', 'aria-expanded': String(open), onclick: () => {
+    const next = head.getAttribute('aria-expanded') !== 'true';
+    head.setAttribute('aria-expanded', String(next));
+    body.classList.toggle('hidden', !next);
+    onToggle?.(next);
+  } }, icon('chevron', 'fold-chevron'), icon(iconName, 'fold-icon'), el('span', { class: 'fold-name' }, name), counter);
+  const body = el('div', { class: `fold-body ${open ? '' : 'hidden'}` }, children);
+  const setCount = (text) => { counter.textContent = text; };
+  setCount(count);
+  return { node: el('div', { class: 'fold' }, el('div', { class: 'fold-head' }, head, action), body), setCount };
 }
 
 // ---- Dialogs ----
