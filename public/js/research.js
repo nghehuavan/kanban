@@ -44,7 +44,7 @@ const STATES = {
 let open = null; // the dialog on screen: { projectId, node, onRun(run), load() }
 
 export function openResearch(project) {
-  const node = el('div', { class: 'form-stack knowledge' });
+  const node = el('div', { class: 'knowledge' });
   const url = `/api/projects/${project.id}/knowledge`;
   const edits = new Map(); // document id -> { content, steps } that is not applied yet
   const opened = new Set(); // documents shown open
@@ -105,7 +105,11 @@ export function openResearch(project) {
   const status = el('div', { class: 'knowledge-run' });
   const tabBar = el('div', { class: 'form-tabs', role: 'tablist', 'aria-label': 'Parts' });
   const list = el('div', { class: 'knowledge-list' });
-  const panel = el('div', { class: 'form-stack', role: 'tabpanel' });
+  // Two columns: what to research on the left, its progress and drafts on the right
+  const setup = el('div', { class: 'knowledge-form' });
+  const setupActions = el('div', { class: 'knowledge-actions' });
+  const results = el('div', { class: 'knowledge-results' });
+  const panel = el('div', { class: 'knowledge-panes', role: 'tabpanel' }, el('div', { class: 'knowledge-setup' }, setup, setupActions), results);
 
   async function generate(part) {
     const { choices, agent, prompt } = forms[part];
@@ -220,9 +224,13 @@ export function openResearch(project) {
   /** Everything below the tabs belongs to one part */
   function renderPart() {
     const { node: form, research } = forms[tab];
-    panel.replaceChildren(form, el('div', { class: 'knowledge-actions' }, research, stop), status, el('h3', { class: 'label' }, `${partName(tab)} drafts`), list);
+    setup.replaceChildren(form);
+    setupActions.replaceChildren(research, stop);
+    results.replaceChildren(status, el('h3', { class: 'label' }, `${partName(tab)} drafts`), list);
     renderRun();
     renderDocuments();
+    setup.scrollTop = 0;
+    results.scrollTop = 0;
   }
   function renderTabs() {
     const busy = isRunning() ? partsOf(data.run) : [];
@@ -388,7 +396,7 @@ export function openResearch(project) {
       }
     })
     .catch(() => {});
-  openModal(`Research of ${project.name}`, [node], [clean, el('span', { class: 'spacer' }), el('button', { class: 'button', type: 'button', 'data-close': 'modal' }, 'Close')], { cls: 'is-wide', guard: () => edits.size > 0 });
+  openModal(`Research of ${project.name}`, [node], [clean, el('span', { class: 'spacer' }), el('button', { class: 'button', type: 'button', 'data-close': 'modal' }, 'Close')], { cls: 'is-research', guard: () => edits.size > 0 });
 }
 
 const onScreen = () => open?.node.isConnected && $('#modal').classList.contains('is-active');

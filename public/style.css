@@ -299,13 +299,32 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .knowledge-kind:hover { background: var(--surface-3); }
 .knowledge-kind input { margin-top: 3px; }
 .knowledge-kind b, .knowledge-kind .muted { display: block; }
-.knowledge h3.label { margin: 0; padding-top: 12px; border-top: 1px solid var(--line); }
+.knowledge h3.label { margin: 0; }
+.knowledge-run + h3.label { padding-top: 12px; border-top: 1px solid var(--line); }
+.knowledge-run:empty + h3.label { padding-top: 0; border-top: 0; }
 .knowledge .step-tab .is-busy svg { animation: spin 1.2s linear infinite; }
 .knowledge .step-tab .icon { width: 14px; height: 14px; }
 .fold-count.has-drafts { background: #ffb54722; color: var(--warn); }
 .knowledge-actions { display: flex; align-items: center; gap: 8px; }
 .knowledge-run:empty { display: none; }
-.knowledge > .form-tabs { position: sticky; top: -6px; z-index: 1; background: var(--surface); }
+/* Two columns that scroll on their own, under tabs that stay in place */
+#modal.is-research .modal-card { width: min(1100px, 94vw); }
+#modal.is-research .modal-card-body { display: flex; height: min(780px, 78vh); padding: 0; overflow: hidden; }
+.knowledge { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.knowledge > .form-tabs { flex-shrink: 0; padding: 0 16px; background: var(--surface); }
+.knowledge-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.knowledge-setup { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.knowledge-form { flex: 1; min-height: 0; padding: 14px 16px; overflow-y: auto; }
+.knowledge-setup > .knowledge-actions { flex-shrink: 0; padding: 10px 16px; border-top: 1px solid var(--line); }
+.knowledge-results { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; overflow-y: auto; }
+.knowledge-results > * { flex-shrink: 0; }
+.knowledge .doc-editor.textarea { min-height: max(240px, 44vh); }
+@media (max-width: 900px) {
+  #modal.is-research .modal-card-body { display: block; height: auto; overflow-y: auto; }
+  .knowledge > .form-tabs { position: sticky; top: 0; z-index: 1; overflow-x: auto; }
+  .knowledge-panes { display: block; }
+  .knowledge-setup { border-right: 0; border-bottom: 1px solid var(--line); }
+}
 .knowledge-state { display: flex; align-items: center; gap: 6px; }
 .knowledge-state.is-running svg { animation: spin 1.2s linear infinite; }
 .knowledge-state.is-done { color: #4fd18b; } .knowledge-state.is-error { color: var(--danger); }
