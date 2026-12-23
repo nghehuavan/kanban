@@ -19,7 +19,7 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 
 ## How a task works
 
-1. **Add task** in the Plan column. Nothing runs yet.
+1. Press **+** (Add task) in the Plan column. Nothing runs yet. The other columns have the same button, except Done, for a task that does not need the earlier steps.
 2. Press **Run Plan**. When the agent finishes, read `plan.md`, and correct it if needed.
 3. Press **Move to Coding**, then **Run Coding**, and so on until Done. You can also move a task to any other column, e.g. from Coding straight to Test or Done, unless its agent is running: drag its card, or use **Move to** in the task.
 
@@ -87,15 +87,15 @@ An agent can also study the project folder and propose these texts:
 
 1. Press **Research** next to **Settings** in the header of the project. It has one tab per part: **Project** (business, architecture, coding style), **Plan**, **Coding**, **Review** and **Test** (rules: what the step must always or never do; skills: guides for work that comes back often). The agent takes the role that fits each part, e.g. business analyst for Business and test engineer for Test.
 2. In a tab, choose what you need and the agent, write in the prompt what to focus on or what the code does not show (**Built-in prompt** shows the fixed part for what you chose), then press **Research**. The prompt starts with a default text: read the `.md` files in the root of the project first, follow the workflow they describe, and check them against the code. The documents are written in the language of the prompt, so change it for another language. Each part is researched on its own. Start with the project, because the steps build on it. You can close the dialog meanwhile.
-3. Correct each draft, answer what it lists under "Needs confirmation", and choose the steps that receive it. Delete the drafts you do not want with the trash button, or all of the tab with **Clean Plan drafts**. Press **Apply** on each draft you want: it moves to **Knowledge** in the project settings, where you can change it later. Applied skills are listed there as **Skill guides**; clear the text of one to delete it.
+3. Correct each result, answer what it lists under "Needs confirmation", and choose the steps that receive it. Delete the results you do not want with the trash button, or all of the tab with **Clean Plan results**. Press **Apply** on each result you want: it moves to **Knowledge** in the project settings, where you can change it later. Applied skills are listed there as **Skill guides**; clear the text of one to delete it.
 
-- Steps receive only applied documents. A new draft does not change the version in use until you apply it.
-- Researching again updates the current versions, drafts included, so your corrections are passed on. For one part, the agent also receives the business, architecture and coding style that exist already.
+- Steps receive only applied documents. A new result does not change the version in use until you apply it.
+- Researching again updates the current versions, unapplied results included, so your corrections are passed on. For one part, the agent also receives the business, architecture and coding style that exist already.
 - A project has one research at a time.
 - Applied step rules become the **Rules** in the settings of that column, and replace what was there. The agent receives the rules you already wrote and is asked to keep what is still right.
 - Documents belong to one project, are stored in the board and are deleted with the project. The project folder does not change.
 - A Claude agent gets only tools that read, whatever its permission setting, and cannot read `.env` files, keys, credentials and `secrets/`. For Antigravity both are only instructions.
-- A run ends when the server stops. Start it again; drafts that were already written are kept.
+- A run ends when the server stops. Start it again; results that were already written are kept.
 
 ## Permissions
 

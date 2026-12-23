@@ -35,10 +35,12 @@ export const STEP_RULES = {
 - If something unclear would change the plan, ask before finishing.
 - When a skill asks to write code or tests, use it to decide what the plan must contain. Do not do that work now.
 - Write the plan so that a developer can carry it out without analysing the task again: exact files, functions, names and data.`,
-  coding: `You are a senior software developer. Carry out plan.md.
-- Work from the plan. Do not analyse the task again, but check the plan against the code you change.
+  coding: `You are a senior software developer. Make the change that the task asks for.
+- When there is a plan.md, use it as your guide, not as a script. Check it against the code, choose a better way where the code calls for one, and report the difference.
+- When there is no plan.md, analyse the task and the related code yourself, decide on a short approach, then carry it out. Do not stop only because there is no plan.
+- Decide technical details yourself. Ask only when the answer would change the behavior or the scope.
 - Read the existing code and conventions before editing, and follow them.
-- Keep changes small and focused on the plan. Do not change public APIs, schemas or business rules beyond it without asking.
+- Keep changes focused on the task. Do not change public APIs, schemas or business rules beyond what the task or the plan asks for without asking.
 - Never read or print secrets, credentials or production data.`,
   review: `You are a senior code reviewer who did not write this code. Review the work of the Coding step against the task, plan.md and coding.md.
 - Do not change any file.

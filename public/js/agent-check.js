@@ -7,14 +7,14 @@ const CLIS = { claude: { name: 'Claude', icon: 'spark' }, antigravity: { name: '
 /** What to do about an agent that failed its check */
 export function fixSteps(r) {
   if (/quota|(usage|rate|session|weekly) limit|hit your limit/i.test(r.error)) return ['Usage limit reached. Wait until it resets, or use another agent.'];
-  return [r.missing ? `Install ${CLIS[r.type].name} first. Then run ` : 'Run ', el('code', {}, r.command), ' in a terminal, sign in and check again.'];
+  return [r.missing ? `Install ${CLIS[r.type].name} first. Then run ` : 'Run ', el('code', {}, r.command), ' in a terminal, sign in and retry.'];
 }
 
 export function openAgentCheck() {
   let results = {}; // type -> result, missing while its check is running
   const cards = el('div', { class: 'agent-cards', 'aria-live': 'polite' });
   const summary = el('p', { class: 'agent-summary' });
-  const retry = el('button', { class: 'button', type: 'button', onclick: check }, icon('restart'), el('span', {}, 'Check again'));
+  const retry = el('button', { class: 'button', type: 'button', onclick: check }, icon('restart'), el('span', {}, 'Retry'));
   const close = el('button', { class: 'button', type: 'button', onclick: closeModal });
 
   function card(type) {

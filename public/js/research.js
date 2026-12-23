@@ -1,4 +1,4 @@
-// The Research dialog of a project: an agent studies the folder and writes drafts, and the user applies them one by one
+// The Research dialog of a project: an agent studies the folder and writes results (stored as drafts), and the user applies them one by one
 import { S, STEPS, STEP_NAMES, byId, reload } from './store.js';
 import { $, el, icon, api, field, withLoading, toast, fold, askConfirm, openModal } from './ui.js';
 
@@ -97,7 +97,7 @@ export function openResearch(project) {
       ),
       field('AI agent', agent),
       field('Prompt', prompt),
-      fold({ name: 'Built-in prompt', iconName: 'info', count: 'For what is chosen', open: false }, [builtIn]).node,
+      fold({ name: 'Built-in prompt', iconName: 'info', count: '', open: false }, [builtIn]).node,
     );
     return { choices, agent, prompt, research, node };
   }
@@ -105,7 +105,7 @@ export function openResearch(project) {
   const status = el('div', { class: 'knowledge-run' });
   const tabBar = el('div', { class: 'form-tabs', role: 'tablist', 'aria-label': 'Parts' });
   const list = el('div', { class: 'knowledge-list' });
-  // Two columns: what to research on the left, its progress and drafts on the right
+  // Two columns: what to research on the left, its progress and results on the right
   const setup = el('div', { class: 'knowledge-form' });
   const setupActions = el('div', { class: 'knowledge-actions' });
   const results = el('div', { class: 'knowledge-results' });
@@ -120,7 +120,7 @@ export function openResearch(project) {
     const edited = affected.filter((d) => edits.has(d.id));
     if (edited.length) return toast(`Apply or undo your changes first: ${names(edited)}`);
     const waiting = affected.filter((d) => d.draft !== null);
-    if (waiting.length && !(await askConfirm(`These drafts are not applied yet: ${names(waiting)}. The agent updates them and may replace them. Continue?`, 'Research'))) return undefined;
+    if (waiting.length && !(await askConfirm(`These results are not applied yet: ${names(waiting)}. The agent updates them and may replace them. Continue?`, 'Research'))) return undefined;
     show(
       await api('POST', `${url}/generate`, {
         kinds,
@@ -148,21 +148,21 @@ export function openResearch(project) {
   );
   const drafts = () => draftsOf(tab);
   function renderFooter() {
-    cleanLabel.textContent = `Clean ${partName(tab)} drafts`;
+    cleanLabel.textContent = `Clean ${partName(tab)} results`;
     clean.disabled = isRunning();
     clean.classList.toggle('hidden', !drafts().length);
   }
   async function cleanDrafts() {
     const documents = drafts();
     const kept = documents.some((d) => d.content !== null) ? ' The versions in use stay.' : '';
-    if (!(await askConfirm(`Delete all ${documents.length} drafts: ${documents.map((d) => d.name).join(', ')}?${kept}`, 'Delete drafts'))) return;
+    if (!(await askConfirm(`Delete all ${documents.length} results: ${documents.map((d) => d.name).join(', ')}?${kept}`, 'Delete results'))) return;
     let result = data;
     try {
       for (const d of documents) {
         result = await api('DELETE', `${url}/${d.id}/draft`);
         edits.delete(d.id);
       }
-      toast('Drafts deleted', 'is-success');
+      toast('Results deleted', 'is-success');
     } finally {
       show(result);
     }
@@ -226,7 +226,7 @@ export function openResearch(project) {
     const { node: form, research } = forms[tab];
     setup.replaceChildren(form);
     setupActions.replaceChildren(research, stop);
-    results.replaceChildren(status, el('h3', { class: 'label' }, `${partName(tab)} drafts`), list);
+    results.replaceChildren(status, el('h3', { class: 'label' }, `${partName(tab)} research results`), list);
     renderRun();
     renderDocuments();
     setup.scrollTop = 0;
@@ -266,7 +266,7 @@ export function openResearch(project) {
     const isAsked = isRunning() && partsOf(data.run).includes(tab);
     list.replaceChildren(
       ...documents.map(documentNode),
-      documents.length ? '' : el('p', { class: 'muted' }, isAsked ? 'The agent is working on this. The drafts appear here when it finishes.' : 'No drafts to review.'),
+      documents.length ? '' : el('p', { class: 'muted' }, isAsked ? 'The agent is working on this. The results appear here when it finishes.' : 'No results to review.'),
       applied.length ? el('p', { class: 'help' }, `In use: ${applied.join(', ')}. Researching again proposes an update of them.`) : '',
     );
   }
@@ -295,10 +295,10 @@ export function openResearch(project) {
       {
         class: 'button is-small is-quiet is-del',
         type: 'button',
-        title: 'Delete this draft',
-        'aria-label': `Delete the draft of ${d.name}`,
+        title: 'Delete this result',
+        'aria-label': `Delete the result ${d.name}`,
         onclick: async () => {
-          if (!(await askConfirm(`Delete the draft of "${d.name}"?${d.content === null ? '' : ' The version in use stays.'}`))) return;
+          if (!(await askConfirm(`Delete the result "${d.name}"?${d.content === null ? '' : ' The version in use stays.'}`))) return;
           withLoading(discard, async () => {
             const result = await api('DELETE', `${url}/${d.id}/draft`);
             edits.delete(d.id);

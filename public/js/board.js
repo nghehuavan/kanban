@@ -27,10 +27,10 @@ function renderColumn({ step, icon: name, color }, project) {
   const column = el('div', { class: 'kanban-col' },
     el('div', { class: 'col-head' },
       step === 'done' ? null : el('button', { class: 'button is-small is-quiet col-settings', title: `${STEP_NAMES[step]} settings`, 'aria-label': `${STEP_NAMES[step]} settings`, onclick: () => openStep(project, step) }, icon('settings')),
-      icon(name), el('span', { class: 'col-name' }, STEP_NAMES[step]), el('span', { class: 'tag is-rounded' }, tasks.length),
-      step === 'plan' ? el('button', { class: 'button is-small is-quiet add', onclick: newTask }, icon('plus'), el('span', {}, 'Add task')) : null),
-    // Empty for Done, so that the cards of all columns start at the same height
-    el('div', { class: 'col-agent' }, step === 'done' ? null : [icon('agent'), el('span', { class: 'muted' }, 'Agent'), el('span', { class: 'col-agent-name', title: agent }, agent)]),
+      icon(name), el('span', { class: 'col-name' }, STEP_NAMES[step]),
+      step === 'done' ? el('span', { class: 'tag is-rounded' }, tasks.length)
+        : el('span', { class: 'col-agent', title: `Agent: ${agent}` }, icon('agent'), el('span', { class: 'col-agent-name' }, agent)),
+      step === 'done' ? null : el('button', { class: 'button is-small add', title: `Add task to ${STEP_NAMES[step]}`, 'aria-label': `Add task to ${STEP_NAMES[step]}`, onclick: () => newTask(step) }, icon('plus'))),
     cards);
   column.style.setProperty('--col-color', color);
   column.addEventListener('dragover', (e) => { if (!canDrop(step)) return; e.preventDefault(); placeMarker(cards, e.clientY); });
@@ -85,7 +85,8 @@ async function dropTask(cards, y, step) {
   await api('PUT', `/api/tasks/${task.id}`, { position: task.position });
 }
 
-function newTask() {
+/** step: the column whose button was pressed */
+function newTask(step) {
   const title = el('input', { placeholder: 'e.g. Add login feature' });
   const desc = el('textarea', { rows: 7, placeholder: 'Describe the requirements, scope and expected result…' });
   const titleField = requiredField('Title', title, 'Title is required');
@@ -96,12 +97,14 @@ function newTask() {
     if (submit.disabled || !titleField.validate()) return;
     withLoading(submit, async () => {
       const task = await api('POST', '/api/tasks', { project_id: S.projectId, title: title.value, description: desc.value });
+      // The server creates every task in Plan. When the move fails, api() shows the reason and the task stays there.
+      if (step !== task.step) await next(task, step).catch(() => {});
       if (form.isConnected) closeModal();
       openTask(task.id);
     }).catch(() => {});
   } },
     titleField.node, field('Description', desc),
-    el('div', { class: 'hint' }, icon('info'), 'The task starts in Plan. Nothing runs until you press Run.'));
+    el('div', { class: 'hint' }, icon('info'), `The task starts in ${STEP_NAMES[step]}. Nothing runs until you press Run.`));
   desc.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); form.requestSubmit(); } });
   openModal('New task', [form], [cancelButton(), submit], { guard: () => !!(title.value.trim() || desc.value.trim()) });
   title.focus();

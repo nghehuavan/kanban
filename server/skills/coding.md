@@ -1,7 +1,8 @@
 # Making a change
 
 ## 1. Prepare
-- Read the whole plan, then the files it names. If the plan does not match the code, take the smallest correction and report it. Ask when the correction changes the behavior or the scope.
+- With a plan: read all of it, then the files it names. Where it does not match the code or a better way exists, adapt and report the difference. Ask when that changes the behavior or the scope.
+- Without a plan: find the related code, then settle the goal, the files to change and how you will check the result. Keep this short, and treat it as the plan below.
 - Look up how this project builds, tests and checks its code. Run the related tests first, so that you know which failures were there before.
 - Look at the uncommitted changes. They may belong to somebody else: do not overwrite or revert them.
 

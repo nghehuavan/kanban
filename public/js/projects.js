@@ -67,7 +67,7 @@ export function openProject(project) {
       const saved = project ? await api('PUT', `/api/projects/${project.id}`, body()) : await api('POST', '/api/projects', body());
       await reload('projects');
       if (form.isConnected) closeModal();
-      toast(project ? 'Project saved' : 'Project added', 'is-success');
+      if (project) toast('Project saved', 'is-success');
       await selectProject(saved.id);
       syncTask(); // an open task shows the agent of its project
     }).catch(() => {}); // api() already showed the reason
@@ -84,14 +84,14 @@ export function openStep(project, step) {
   const name = STEP_NAMES[step];
   const prompt = el('textarea', { rows: 5, placeholder: `How the agent should do the ${name} step…` }, own.prompt);
   const rules = el('textarea', { rows: 5, placeholder: `Rules the ${name} step must follow…` }, own.rules);
-  const builtIn = fold({ name: 'Built-in rules', iconName: 'info', count: 'Always sent', open: false }, [el('p', { class: 'built-in-rules' }, S.stepRules[step])]);
+  const builtIn = fold({ name: 'Built-in rules', iconName: 'info', count: '', open: false }, [el('p', { class: 'built-in-rules' }, S.stepRules[step])]);
   const skills = skillsField(own.skills, { rows: 10, help: `Sent only to the ${name} step in this project. They win over the built-in skills.` });
   const useBuiltIn = el('input', { type: 'checkbox', class: 'switch is-safe', checked: !!own.built_in_skills });
   const useBuiltInRow = el('label', { class: 'switch-row' },
     el('span', {}, el('span', { class: 'switch-title' }, 'Use built-in skills'),
       el('span', { class: 'help' }, `General practices for the ${name} step, about ${countTokens(S.builtInSkills[step]).toLocaleString('en')} tokens in every run. Everything you write wins over them.`)),
     useBuiltIn);
-  const builtInSkills = fold({ name: 'Built-in skills', iconName: 'spark', count: 'Read only', open: false }, [el('p', { class: 'built-in-rules' }, S.builtInSkills[step])]);
+  const builtInSkills = fold({ name: 'Built-in skills', iconName: 'spark', count: '', open: false }, [el('p', { class: 'built-in-rules' }, S.builtInSkills[step])]);
   const body = () => ({ steps: { [step]: { prompt: prompt.value.trim(), rules: rules.value.trim(), skills: skills.value(), built_in_skills: useBuiltIn.checked } } });
   const save = el('button', { class: 'button is-link', type: 'submit', form: 'step-form' }, 'Save');
   const form = el('form', { id: 'step-form', class: 'form-stack', novalidate: true, onsubmit: (e) => {

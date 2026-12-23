@@ -549,7 +549,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Trình sửa AI Agents:** danh sách và ô tìm bên trái, form bên phải. Mỗi mục giữ bản nháp riêng và hiện `Unsaved`. Đóng khi còn thay đổi thì hỏi lại.
 
-**Hộp thoại Research** mở bằng nút có icon và chữ `Research`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding Style), Plan, Coding, Review, Test (Rules, Skills). Dưới dãy tab là hai cột cuộn riêng: bên trái là phần thiết lập, nút **Research** và **Stop** luôn ở đáy cột; bên phải là tiến trình và bản nháp. Dưới 900px, hai cột xếp thành một. Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt (điền sẵn: tìm và đọc các file `.md` ở thư mục gốc, đi theo luồng trong đó rồi đối chiếu với code, kèm trọng tâm của từng phần; nếu phần đó đã chạy thì hiện prompt của lần chạy gần nhất), prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách bản nháp riêng. Tab hiện số bản nháp, và icon quay khi phần đó đang chạy; mỗi bản nháp sửa được, chọn được bước nhận, và có nút **Apply** và nút xóa ngay trên dòng tên. Apply đưa nội dung vào Knowledge của project (rule thì vào ô Rules của bước), hỏi lại khi thay bản đang dùng, rồi bản nháp biến mất khỏi hộp thoại. Chân hộp thoại có **Clean <phần> drafts**, chỉ tác động lên tab đang mở và luôn hỏi lại. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
+**Hộp thoại Research** mở bằng nút có icon và chữ `Research`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding Style), Plan, Coding, Review, Test (Rules, Skills). Dưới dãy tab là hai cột cuộn riêng: bên trái là phần thiết lập, nút **Research** và **Stop** luôn ở đáy cột; bên phải là tiến trình và kết quả research (lưu ở `draft`). Dưới 900px, hai cột xếp thành một. Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt (điền sẵn: tìm và đọc các file `.md` ở thư mục gốc, đi theo luồng trong đó rồi đối chiếu với code, kèm trọng tâm của từng phần; nếu phần đó đã chạy thì hiện prompt của lần chạy gần nhất), prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách kết quả riêng. Tab hiện số kết quả, và icon quay khi phần đó đang chạy; mỗi kết quả sửa được, chọn được bước nhận, và có nút **Apply** và nút xóa ngay trên dòng tên. Apply đưa nội dung vào Knowledge của project (rule thì vào ô Rules của bước), hỏi lại khi thay bản đang dùng, rồi kết quả biến mất khỏi hộp thoại. Chân hộp thoại có **Clean <phần> results**, chỉ tác động lên tab đang mở và luôn hỏi lại. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
 
 **Form project** có hai tab, dùng chung một nút Save. Tab **Knowledge**: ba ô Business, Architecture, Coding Style, mỗi ô có số token ước tính và các bước nhận; bên dưới là các skill đã áp dụng từ Research (**Skill guides**), nếu có. Tab **General**: thư mục và nút Choose, tên, bốn ô chọn agent, prompt, rule.
 
@@ -769,10 +769,12 @@ export const STEP_RULES = {
 - If something unclear would change the plan, ask before finishing.
 - When a skill asks to write code or tests, use it to decide what the plan must contain. Do not do that work now.
 - Write the plan so that a developer can carry it out without analysing the task again: exact files, functions, names and data.`,
-  coding: `You are a senior software developer. Carry out plan.md.
-- Work from the plan. Do not analyse the task again, but check the plan against the code you change.
+  coding: `You are a senior software developer. Make the change that the task asks for.
+- When there is a plan.md, use it as your guide, not as a script. Check it against the code, choose a better way where the code calls for one, and report the difference.
+- When there is no plan.md, analyse the task and the related code yourself, decide on a short approach, then carry it out. Do not stop only because there is no plan.
+- Decide technical details yourself. Ask only when the answer would change the behavior or the scope.
 - Read the existing code and conventions before editing, and follow them.
-- Keep changes small and focused on the plan. Do not change public APIs, schemas or business rules beyond it without asking.
+- Keep changes focused on the task. Do not change public APIs, schemas or business rules beyond what the task or the plan asks for without asking.
 - Never read or print secrets, credentials or production data.`,
   review: `You are a senior code reviewer who did not write this code. Review the work of the Coding step against the task, plan.md and coding.md.
 - Do not change any file.

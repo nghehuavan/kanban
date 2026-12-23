@@ -60,18 +60,18 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .empty { margin: auto; color: var(--muted); }
 #board { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 8px; padding: 10px; overflow-x: auto; }
 .kanban-col { flex: 1 0 214px; min-width: 0; display: flex; flex-direction: column; max-height: 100%; overflow: hidden; background: var(--surface-2); border: 1px solid var(--line); border-top: 2px solid var(--col-color); border-radius: 8px; }
-.col-head { flex-shrink: 0; display: flex; align-items: center; gap: 5px; height: 42px; padding: 0 8px; }
+.col-head { flex-shrink: 0; display: flex; align-items: center; gap: 5px; height: 42px; padding: 0 8px; border-bottom: 1px solid var(--line); }
 .col-head > .icon { flex-shrink: 0; width: 16px; height: 16px; color: var(--col-color); }
 .kanban-col:last-child .col-head { padding-left: 14px; }
-.col-name { font-weight: 600; font-size: 13px; color: var(--bulma-text-strong); }
+.col-name { flex-shrink: 0; font-weight: 600; font-size: 13px; color: var(--bulma-text-strong); }
 .col-head .tag { height: 18px; min-width: 18px; padding: 0 6px; background: var(--surface-3); color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
-.col-head .add { margin-left: auto; padding: 0 6px; }
+.col-head .add { flex-shrink: 0; width: 24px; height: 24px; padding: 0; background: var(--accent-soft); border-color: transparent; color: var(--accent); }
+.col-head .add:hover { background: var(--accent); color: #fff; }
 .col-settings { flex-shrink: 0; width: 26px; height: 26px; padding: 0; margin-right: -3px; }
-.cards { flex: 1; overflow-y: auto; padding: 0 8px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 60px; }
-.col-agent { flex-shrink: 0; display: flex; align-items: center; gap: 6px; height: 30px; margin: 0 8px 10px; padding: 0 9px; background: var(--surface-3); border: 1px solid var(--line); border-radius: 5px; font-size: 12px; }
-.col-agent:empty { visibility: hidden; }
-.col-agent .icon { flex-shrink: 0; width: 15px; height: 15px; color: var(--muted); }
-.col-agent-name { min-width: 0; margin-left: auto; color: var(--bulma-text-strong); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cards { flex: 1; overflow-y: auto; padding: 8px 8px 12px; display: flex; flex-direction: column; gap: 6px; min-height: 60px; }
+.col-agent { display: flex; align-items: center; gap: 4px; min-width: 0; margin-left: auto; font-size: 12px; }
+.col-agent .icon { flex-shrink: 0; width: 14px; height: 14px; color: var(--muted); }
+.col-agent-name { min-width: 0; color: var(--bulma-text-strong); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cards .card { flex-shrink: 0; margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 5px;
   box-shadow: none; padding: 7px 9px; cursor: grab; }
 .cards .card:hover, .cards .card:focus-visible, .cards .card.is-running { border-color: var(--accent); }
@@ -308,11 +308,11 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .knowledge-actions { display: flex; align-items: center; gap: 8px; }
 .knowledge-run:empty { display: none; }
 /* Two columns that scroll on their own, under tabs that stay in place */
-#modal.is-research .modal-card { width: min(1100px, 94vw); }
+#modal.is-research .modal-card { width: min(1400px, 94vw); }
 #modal.is-research .modal-card-body { display: flex; height: min(780px, 78vh); padding: 0; overflow: hidden; }
 .knowledge { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .knowledge > .form-tabs { flex-shrink: 0; padding: 0 16px; background: var(--surface); }
-.knowledge-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.knowledge-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 4fr); grid-template-rows: minmax(0, 1fr); }
 .knowledge-setup { min-width: 0; min-height: 0; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
 .knowledge-form { flex: 1; min-height: 0; padding: 14px 16px; overflow-y: auto; }
 .knowledge-setup > .knowledge-actions { flex-shrink: 0; padding: 10px 16px; border-top: 1px solid var(--line); }
