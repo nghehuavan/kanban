@@ -92,6 +92,7 @@ route('get', '/api/projects/:id/assistant', assistant.listChats);
 route('post', '/api/projects/:id/assistant/messages', assistant.send);
 route('post', '/api/projects/:id/assistant/stop', assistant.stop);
 route('get', '/api/assistant/chats/:id', assistant.getChat);
+route('delete', '/api/assistant/chats/:id', assistant.deleteChat);
 route('post', '/api/assistant/proposals/:id/apply', assistant.applyProposal);
 route('post', '/api/assistant/proposals/:id/dismiss', assistant.dismissProposal);
 app.all('/api/assistant/mcp', assistant.handleMcp); // for the CLI of the assistant, not for the page

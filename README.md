@@ -36,8 +36,8 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 - These are the usual actions. In every state but Running, **Move to** and **Return to** in the task also reach any other column. The agent of a later step is told which earlier steps were skipped or are outdated.
 - Passed and Failed exist only in Review and Test.
 - Each step has one Markdown document, and every change adds a version. After an error the last version stays.
-- The next agents receive the latest documents of the earlier steps, your attachments, and your messages that are newer than those documents.
-- **Send** continues the chat with the agent of the step in the same session, so it still knows the code it has read. Ask a question, and it only answers. Request a change, and it does the work and adds a new version of the document.
+- Coding receives the latest `plan.md`, and your messages that are newer than it. Review and Test work from the task, all your messages and the real code, and open the documents of the earlier steps when they need them. When you edited `plan.md` by hand, they are told to read it, and your older Plan messages are left out. Every step receives your attachments.
+- **Send** continues the chat with the agent of the step in the same session, so it still knows the code it has read. Ask a question, and it only answers. Request a change, or settle something the later steps must know, and it adds a new version of the document, also when no file changed. If it only answered and you want to keep the outcome, ask it to record it.
 - **Run again** starts a new session. The chat and the versions stay; the **Log**, with what the agent thinks and does on the way, starts over. Use it when a chat has become long, because a long session costs more tokens.
 - New sessions receive your messages.
 - When you run Coding without a `plan.md`, its agent writes one for the Plan step first, then goes on without waiting for approval.
@@ -52,7 +52,7 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 | Review | `review.md` | Problems found and what was checked |
 | Test | `test.md` | What was tested, failures, what was not tested |
 
-They are stored in the database with the task, not in the project folder. Coding works from `plan.md`; Review and Test work from `plan.md` and `coding.md`. Each version is at the end of the reply that brought it: the latest one is open, the older ones are folded, and all of them can be downloaded. The later steps use only the latest version.
+They are stored in the database with the task, not in the project folder. What you settle in the chat is listed under **Decisions** at the end of the document, with the reason. Each version is at the end of the reply that brought it: the latest one is open, the older ones are folded, and all of them can be downloaded. Coding works from the latest `plan.md`. For Review and Test, all versions are a reference: before each of their runs they are written to `data/uploads/<task id>/documents/` as `plan.latest.md`, `plan.v1.md` and so on, and the agent opens what it needs. Changes to these files are lost, because the database is the source.
 
 **Edit** on the latest `plan.md` corrects the plan without another run. Saving adds a version and makes later results outdated. A finished task must be returned to an earlier step first.
 
@@ -112,6 +112,7 @@ An agent can also study the project folder and propose these texts:
 - After every run you approved, the assistant answers once by itself, which costs some tokens. It does not when you stopped the run.
 - Choose its agent (Claude or Antigravity) in **Settings** of the project, or with its own settings button, which also has its prompt, rules and skills. These three apply from the next new chat.
 - It only gets the tools of the board, whatever the permissions and extra arguments of its agent say: it cannot read or write files or run commands. Antigravity still has its own web search, which it is only told not to use, and loads the MCP servers you set up in it.
+- Chats are kept in the database until you delete them with the trash button beside the list of chats. Stop the assistant first when it is answering there. An agent started from the chat goes on, and its result is on the board. The CLI may keep its own history of the session.
 - What it reads is sent to the provider of its agent, as in every step. It never sees the command and arguments of the AI agents.
 
 ## Permissions

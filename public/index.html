@@ -78,14 +78,18 @@
   </div>
 
   <!-- Assistant -->
-  <section id="assistant" class="hidden" role="dialog" aria-label="Assistant" tabindex="-1">
+  <div id="assistant-backdrop" class="task-backdrop hidden"></div>
+  <section id="assistant" class="hidden" role="dialog" aria-modal="true" aria-label="Assistant" tabindex="-1">
     <header class="assistant-head">
       <div class="assistant-title"><b>Assistant</b><span id="assistant-info" class="muted"></span></div>
       <button id="assistant-new" class="button is-small is-quiet" type="button" title="New chat" aria-label="New chat"><span class="icon" data-icon="plus"></span></button>
       <button id="assistant-settings" class="button is-small is-quiet" type="button" title="Assistant settings" aria-label="Assistant settings"><span class="icon" data-icon="settings"></span></button>
       <button id="assistant-close" class="button is-small is-quiet" type="button" title="Close" aria-label="Close assistant"><span class="icon" data-icon="close"></span></button>
     </header>
-    <div id="assistant-history" class="select is-small is-fullwidth"><select aria-label="Chats"></select></div>
+    <div id="assistant-history">
+      <div class="select is-small is-fullwidth"><select aria-label="Chats"></select></div>
+      <button id="assistant-delete" class="button is-small is-quiet is-del" type="button" title="Delete this chat" aria-label="Delete this chat"><span class="icon" data-icon="trash"></span></button>
+    </div>
     <div id="assistant-chat" role="log" aria-label="Chat with the assistant"></div>
     <div class="composer-box">
       <textarea id="assistant-input" rows="2" aria-label="Message to the assistant" placeholder="Ask about the board, or say what should be done"></textarea>

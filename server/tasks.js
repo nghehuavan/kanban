@@ -1,10 +1,10 @@
 // Tasks and their steps: runs AI agents, stores the document of each step and applies the rules of workflow.js
 import { EventEmitter } from 'node:events';
 import { db, httpError } from './db.js';
-import { isDirectory, onlyUploads, removeUploads } from './files.js';
+import { documentPath, isDirectory, onlyUploads, removeUploads, writeDocuments } from './files.js';
 import { stepKnowledge } from './knowledge.js';
 import { getProject } from './settings.js';
-import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName, takePlan, visibleText } from './workflow.js';
+import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName, takePlan, usesReferences, visibleText } from './workflow.js';
 import { runCli, killRun, killTree } from './runner.js';
 
 /**
@@ -93,6 +93,8 @@ export function deleteProject(id) {
 
 // ---------- Step documents ----------
 const latestDocument = (taskId, step) => db.prepare('SELECT * FROM documents WHERE task_id=? AND step=? ORDER BY version DESC LIMIT 1').get(taskId, step);
+/** The latest documents of these rows as files. start() writes them. */
+const toReferences = (rows) => rows.map((r) => ({ step: r.step, version: latestDocument(r.task_id, r.step).version, path: documentPath(r.task_id, r.step), edited: editedAt(r.task_id, r.step) > 0 }));
 /** Add a version and return its id, or null when nothing changed */
 function addDocument(taskId, step, content, verdict, author) {
   const latest = latestDocument(taskId, step);
@@ -233,18 +235,28 @@ const chatLog = (taskId, step) => db.prepare(`SELECT m.id, m.role, m.content, d.
 function newsFor(taskId, row) {
   const index = STEPS.indexOf(row.step);
   const messages = db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' AND id>? ORDER BY id").all(taskId, row.seen_message_id).map(toMessage)
-    .filter((m) => m.step === row.step || (STEPS.indexOf(m.step) < index && m.id > includedUpTo(taskId, m.step)));
+    .filter((m) => m.step === row.step || (STEPS.indexOf(m.step) < index && isNeeded(row.step, m)));
   const isNew = (step) => latestDocument(taskId, step)?.id > row.seen_document_id;
   const rows = findSteps(taskId);
+  const news = rows.slice(0, index + 1).filter((r) => r.result && isNew(r.step));
+  const asFile = (r) => usesReferences(row.step) && r.step !== row.step;
   return {
     messages,
-    documents: rows.slice(0, index + 1).filter((r) => r.result && isNew(r.step)),
+    documents: news.filter((r) => !asFile(r)),
+    references: toReferences(news.filter(asFile)),
     returned: rows.find((r) => r.step === row.return_from && r.result && !row.return_sent),
     files: [...new Set(messages.flatMap((m) => m.attachments.map((a) => a.path)))],
   };
 }
-/** The latest document of a step includes the messages before it, so later steps do not need them */
+/** The latest document of a step includes the messages before it */
 const includedUpTo = (taskId, step) => db.prepare('SELECT MAX(id) FROM messages WHERE document_id=?').pluck().get(latestDocument(taskId, step)?.id ?? 0) ?? 0;
+/** The message of the last version the user wrote, or 0 */
+const editedAt = (taskId, step) => db.prepare("SELECT MAX(m.id) FROM messages m JOIN documents d ON d.id=m.document_id WHERE d.task_id=? AND d.step=? AND d.author='user'").pluck().get(taskId, step) ?? 0;
+/**
+ * Whether `step` needs this message of an earlier step. Without the documents in its prompt, it needs all of them,
+ * except those from before the user corrected the document by hand.
+ */
+const isNeeded = (step, m) => m.id > (usesReferences(step) ? editedAt : includedUpTo)(m.task_id, m.step);
 /** The session has received everything there is now */
 const markSeen = (taskId, step) => db.prepare(`UPDATE task_steps SET return_sent=1,
   seen_document_id=COALESCE((SELECT MAX(id) FROM documents WHERE task_id=@taskId), 0),
@@ -259,11 +271,16 @@ function start(task, prepare) {
   const { agent_id: ownAgentId } = findStep(taskId, step);
   const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(ownAgentId ?? project.steps[step].agent_id);
   const needsPlan = step === 'coding' && !findStep(taskId, 'plan').result;
+  const isOutdated = !!findStep(taskId, step).stale;
+  if (usesReferences(step)) {
+    const earlier = STEPS.slice(0, STEPS.indexOf(step));
+    writeDocuments(taskId, db.prepare('SELECT step, version, content FROM documents WHERE task_id=?').all(taskId).filter((d) => earlier.includes(d.step)));
+  }
 
   const { request, prompt } = db.transaction(() => {
-    const r = { ...prepare(agent), needsPlan };
+    const r = { ...prepare(agent), isOutdated, needsPlan };
     setStep(taskId, step, { state: 'running', agent_name: agent.name });
-    return { request: r, prompt: r.session ? buildReply(step, { ...r.session.news, needsPlan }) : newSessionPrompt(task, project, r) };
+    return { request: r, prompt: r.session ? buildReply(step, { ...r.session.news, isOutdated, needsPlan }) : newSessionPrompt(task, project, r) };
   })();
   const run = { child: null, stopped: false, messageId: null };
   running.set(taskId, run);
@@ -302,22 +319,23 @@ function start(task, prepare) {
   return changed(taskId);
 }
 
-function newSessionPrompt(task, project, { isReply, isRerun, needsPlan, log }) {
+function newSessionPrompt(task, project, { isReply, isRerun, isOutdated, needsPlan, log }) {
   const rows = findSteps(task.id);
   const index = STEPS.indexOf(task.step);
   const own = rows[index];
   const earlier = rows.slice(0, index);
+  const written = earlier.filter((r) => r.result);
   const names = (list) => list.map((r) => r.step);
   const inputs = db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' ORDER BY id").all(task.id).map(toMessage);
   return buildPrompt({
-    project, task, step: task.step, isReply, isRerun, needsPlan, log,
+    project, task, step: task.step, isReply, isRerun, isOutdated, needsPlan, log,
     knowledge: stepKnowledge(project.id, task.step),
-    documents: earlier.filter((r) => r.result),
+    ...(usesReferences(task.step) ? { documents: [], references: toReferences(written) } : { documents: written }),
     skipped: names(earlier.filter((r) => !r.result)),
-    outdated: names(earlier.filter((r) => r.result && r.stale)),
+    outdated: names(written.filter((r) => r.stale)),
     returned: rows.find((r) => r.step === own.return_from && r.result),
     previous: own.result,
-    inputs: inputs.filter((m) => (m.step === task.step ? !log.some((l) => l.id === m.id) : STEPS.indexOf(m.step) < index && m.id > includedUpTo(task.id, m.step))),
+    inputs: inputs.filter((m) => (m.step === task.step ? !log.some((l) => l.id === m.id) : STEPS.indexOf(m.step) < index && isNeeded(task.step, m))),
     files: [...new Set(inputs.flatMap((m) => m.attachments.map((a) => a.path)))],
   });
 }

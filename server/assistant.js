@@ -11,7 +11,7 @@ import { getProject } from './settings.js';
 import { events as taskEvents, getTask } from './tasks.js';
 import { STEP_NAMES, documentName, section } from './workflow.js';
 
-/** Events: assistant { project_id, chat_id, running, activity, delta, message }. Only the fields that changed are there. */
+/** Events: assistant { project_id, chat_id, running, activity, delta, message, deleted }. Only the fields that changed are there. */
 export const events = new EventEmitter();
 const runs = new Map(); // project id -> { projectId, chatId, token, child, stopped, activity }
 const watched = new Map(); // task id -> id of the proposal that started its agent
@@ -45,6 +45,14 @@ export function listChats(projectId) {
 export function getChat(id) {
   const chat = needChat(id);
   return { id: chat.id, project_id: chat.project_id, title: chat.title, running: isRunning(chat), messages: listMessages(id) };
+}
+/** Its messages go with it. An agent that was started from the chat goes on, but its result is told nowhere. */
+export function deleteChat(id) {
+  const chat = needChat(id);
+  if (isRunning(chat)) throw httpError(409, 'Stop the assistant first');
+  db.prepare('DELETE FROM assistant_chats WHERE id=?').run(id);
+  if (reports.has(chat.project_id)) reports.set(chat.project_id, reports.get(chat.project_id).filter((r) => r.chatId !== id));
+  tell(chat, { deleted: true });
 }
 const tell = (chat, news) => events.emit('assistant', { project_id: chat.project_id, chat_id: chat.id, running: isRunning(chat), ...news });
 function addMessage(chatId, role, content, changes) {

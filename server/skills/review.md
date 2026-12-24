@@ -1,13 +1,13 @@
 # Reviewing a change
 
 ## 1. Know what was asked
-- Read the task and the plan first, and list what must be true when the work is right.
-- Treat the coding report as a claim. Confirm it in the code.
+- Read the task and the messages of the user first, and list what must be true when the work is right.
+- When you open the coding report, treat it as a claim. Confirm it in the code.
 - Read the changed code completely, then the code that calls it and the code it calls. Many problems are where the change meets the rest.
 
 ## 2. Does it do what was asked?
 Settle this before looking at quality.
-- Missing: a requirement or a step of the plan that is absent or only partly done
+- Missing: a requirement that is absent or only partly done
 - Extra: behavior, options or files nobody asked for
 - Different: something built in another way than agreed, without a good reason
 

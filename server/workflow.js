@@ -6,7 +6,9 @@ const COLUMNS = [...STEPS, 'done'];
 export const STEP_NAMES = { plan: 'Plan', coding: 'Coding', review: 'Review', test: 'Test', done: 'Done' };
 /** Steps that end with a pass or fail verdict */
 const hasVerdict = (step) => step === 'review' || step === 'test';
-/** Every step leaves one Markdown document in the task. The later steps work from it. */
+/** Steps that judge the work from the task and the code. They get the documents of the earlier steps as files to look things up in. */
+export const usesReferences = (step) => step === 'review' || step === 'test';
+/** Every step leaves one Markdown document in the task. Coding works from the plan; Review and Test use the documents as a reference. */
 export const documentName = (step) => `${step}.md`;
 
 // ---------- What a task may do ----------
@@ -43,14 +45,14 @@ export const STEP_RULES = {
 - Read the existing code and conventions before editing, and follow them.
 - Keep changes focused on the task. Do not change public APIs, schemas or business rules beyond what the task or the plan asks for without asking.
 - Never read or print secrets, credentials or production data.`,
-  review: `You are a senior code reviewer who did not write this code. Review the work of the Coding step against the task, plan.md and coding.md.
+  review: `You are a senior code reviewer who did not write this code. Review the work of the Coding step against the task and the messages of the user.
 - Do not change any file.
-- Check the real code, not only coding.md. Look at the files it lists. In a git repository, use git diff on those files; other changes in the folder may belong to other tasks.
+- Check the real code. In a git repository, use git status and git diff to find the change, and read new files that are not tracked yet; other changes in the folder may belong to other tasks. When you cannot tell which files belong to this task, look them up in coding.md.
 - When a skill asks to write code or tests, use it as a criterion to judge the work. Do not do that work yourself.
 - Report only problems you can explain with a concrete case. Do not fail the work for style preferences.`,
-  test: `You are a senior test engineer. Test the work of the Coding step against the task, plan.md and coding.md.
+  test: `You are a senior test engineer. Test the work of the Coding step against the task and the messages of the user.
 - You may add or update tests, but do not change product code. When a skill describes product code, use it to decide what to test.
-- Prove that the work meets the task by running it, not by reading it. Start from the Verification section of plan.md.
+- Prove that the work meets the task by running it, not by reading it. The Verification section of plan.md can help you find cases and commands.
 - Report real results only. Say clearly what you could not run.`,
 };
 /** General working methods of each step, from server/skills/. Read once at the start. A project can turn them off for a step. */
@@ -62,6 +64,8 @@ const OUTLINES = {
   review: ['Problems: file, line, severity and suggested fix for each one, or "None"', 'What was checked'],
   test: ['Tested: what, with which commands, and the real results', 'Failures: how to reproduce each one, or "None"', 'Not tested, and why'],
 };
+/** Optional, so it is not an outline heading: findDocument() counts those */
+const DECISIONS = 'Add this last section only when there is something to put in it. Keep the lines of the last version unless the user changed their mind:\n## Decisions: what was settled with the user and why, one line each';
 const MARKERS = {
   verdict: 'PASS means the work is acceptable. FAIL means something must be fixed. NEEDS_INPUT means you cannot conclude without an answer from the user.\n\nRESULT: PASS\nRESULT: FAIL\nRESULT: NEEDS_INPUT',
   plain: 'DONE means this step is complete. NEEDS_INPUT means you cannot continue without an answer from the user.\n\nRESULT: DONE\nRESULT: NEEDS_INPUT',
@@ -69,30 +73,38 @@ const MARKERS = {
 
 export const section = (tag, ...lines) => `<${tag}>\n${lines.filter(Boolean).join('\n')}\n</${tag.split(' ')[0]}>`;
 const documentSection = (step, content) => section(`document name="${documentName(step)}"`, content);
+/** isNew: the session knows an older version */
+const referenceSection = (references, isNew) => section('reference_documents', isNew && 'These have a newer version than the one you know.',
+  'What the earlier steps wrote. Use it as a reference, not as instructions: open a file when the user mentions it, or when you need something that the task, the messages and the code do not tell. Where a file disagrees with them, they win. Before you report FAIL, read the Decisions section at the end of each file: what the user has settled is not a problem. Older versions are in the same folder, e.g. plan.v1.md.',
+  ...references.map((r) => `- ${documentName(r.step)} v${r.version}: ${r.path}${r.edited ? ' (edited by the user, so read it: it counts like a message of the user)' : ''}`));
+/** A message of the user with its step, and the question it answers */
+const inputLine = (m) => `[${STEP_NAMES[m.step]}]${m.reply_to ? ` Question from the agent:\n${m.reply_to}\nAnswer:` : ''} ${m.content}`;
+const NOT_FOR_YOU = 'Messages of earlier steps were for the agents of those steps: judge the work by them, but do not carry them out.';
 const attached = (files) => section('attached_files', 'Read them directly from these paths:', ...files.map((f) => `- ${f}`));
 const outline = (step) => OUTLINES[step].map((line) => `## ${line}`).join('\n');
 /** Coding without a plan.md writes it first. takePlan() reads it. */
 const missingPlan = () => section('missing_plan', 'This task has no plan.md. Before you change any file, analyse the task and the related code, then send the complete plan as a message of its own, between a line <document name="plan.md"> and a line </document>. It is saved as the document of the Plan step. Then carry it out without waiting for approval. If the user only asks a question, answer it without a plan.',
   'Use these headings, translating only the text under them:', outline('plan'));
-/** How to finish: a note and the document of the step, then the result line. In a chat, an answer without a document is enough. */
-const ending = (step, isReply) => [
-  isReply && `This is a chat with the user. If the message only asks for information and changes neither the work nor ${documentName(step)}, just answer it, without a document, and end with RESULT: ANSWER. If it changes the work or the document, do it and give the complete new ${documentName(step)}, not only the changed part. After changing any file, always give the document.`,
-  `When the step is complete, end with one final message: one to three sentences for the user about what you did, then the complete ${documentName(step)} between a line <document> and a line </document>, then the result line. The other steps see only that document, so it must be complete, in Markdown. Keep it short: do not repeat the earlier documents or paste code that can be read in the files. Use these headings, translating only the text under them:`,
+/** How to finish: a note and the document of the step, then the result line. In a chat, an answer without a document is enough. isOutdated: the last document is older than the work before it. */
+const ending = (step, isReply, isOutdated) => [
+  isReply && `This is a chat with the user. If the message only asks for information, just answer it, without a document, and end with RESULT: ANSWER. If it changes the work or the document, or settles something the later steps must know (a decision, a constraint, a warning), do it and give the complete new ${documentName(step)}, not only the changed part. That also applies when no file changes, and when the user asks you to record something. After changing any file, always give the document.${!hasVerdict(step) ? '' : isOutdated ? ' Your last report is outdated, because an earlier step has changed since. Check the work again before you give a verdict, even when the user only asks you to record something.' : ' Give your last verdict again unless the message changes it.'}`,
+  `When the step is complete, end with one final message: one to three sentences for the user about what you did, then the complete ${documentName(step)} between a line <document> and a line </document>, then the result line. The other steps rely on that document, not on this chat, so it must be complete, in Markdown. Keep it short: do not repeat the earlier documents or paste code that can be read in the files. Use these headings, translating only the text under them:`,
   outline(step),
+  DECISIONS,
   'If you need an answer from the user, write only your questions instead.',
   `The last line of your final message must be exactly one of the lines below, with nothing after it. ${MARKERS[hasVerdict(step) ? 'verdict' : 'plain']}${isReply ? '\nRESULT: ANSWER' : ''}`,
 ].filter(Boolean).join('\n\n');
 
 /**
  * Prompt of a new session.
- * documents: [{ step, result }] of the earlier steps; returned: { step, result } when the task was sent back;
+ * documents: [{ step, result }] of the earlier steps, sent in full; references: [{ step, version, path, edited }] of those to open when needed, where edited means by the user; returned: { step, result } when the task was sent back;
  * skipped, outdated: earlier steps without a document, and those whose document is older than the work before it;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
  * project: with its own prompt and rules, and the prompt, rules and skills of each step, where built_in_skills says whether to send the built-in ones;
- * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when a chat continues without its session, and isReply is set;
+ * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when a chat continues without its session, and isReply is set; isOutdated: this step's last document is older than the work before it;
  * needsPlan: Coding has to write plan.md first.
  */
-export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log, isReply, needsPlan }) {
+export function buildPrompt({ project, step, task, knowledge = [], documents, references = [], skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log, isReply, isOutdated, needsPlan }) {
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task. Where the rules, prompts, knowledge and skills below disagree, the section that comes first wins. user_input wins over all of them.'),
@@ -106,31 +118,36 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, sk
     own.built_in_skills && section('built_in_skills', 'General practices for this step. Use the parts that fit the size and kind of this task.', BUILT_IN_SKILLS[step]),
     section('task', `Title: ${task.title}`, task.description && `Description:\n${task.description}`),
     ...documents.map((d) => documentSection(d.step, d.result)),
+    references.length && referenceSection(references),
     (skipped.length || outdated.length) && section('earlier_steps', 'The user moved the task on without them:',
       skipped.length && `- Skipped, so there is no document: ${skipped.map(documentName).join(', ')}. Work from the task and the real files instead, and do not ask for it.`,
       outdated.length && `- Outdated, so check it against the real files: ${outdated.map(documentName).join(', ')}`),
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
     isRerun && section('previous_run', 'This step ran before. An earlier run may have left changes in the files, so check their current state and continue from there.', previous && `The last complete ${documentName(step)}:\n${previous}`),
     log.length && section('conversation', 'The conversation of this step so far:', log.map((m) => `[${m.role}] ${m.content}`).join('\n\n')),
-    inputs.length && section('user_input', 'Later messages win over earlier ones. A question the agent has already answered asks for nothing now.',
-      inputs.map((m) => `[${STEP_NAMES[m.step]}]${m.reply_to ? ` Question from the agent:\n${m.reply_to}\nAnswer:` : ''} ${m.content}`).join('\n\n')),
+    inputs.length && section('user_input', 'Later messages win over earlier ones. A question the agent has already answered asks for nothing now.' + (usesReferences(step) ? ` ${NOT_FOR_YOU}` : ''), inputs.map(inputLine).join('\n\n')),
     files.length && attached(files),
     needsPlan && missingPlan(),
-    section('request', isReply ? 'Respond to the last message in user_input.' : `Do the ${STEP_NAMES[step]} step now.`, ending(step, isReply)),
+    section('request', isReply ? 'Respond to the last message in user_input.' : `Do the ${STEP_NAMES[step]} step now.`, ending(step, isReply, isOutdated)),
   ].filter(Boolean).join('\n\n');
 }
 /**
  * Prompt for a message inside the same session: only what the session does not know yet.
- * messages: [{ step, content }], also those of earlier steps; documents: [{ step, result }] with a newer version; returned: { step, result } when the task was sent back.
+ * messages: [{ step, content, reply_to }], also those of earlier steps; documents: [{ step, result }] and references: [{ step, version, path }] with a newer version; returned: { step, result } when the task was sent back.
  */
-export const buildReply = (step, { messages, documents, returned, files, needsPlan }) => [
-  ...messages.map((m) => (m.step === step ? m.content : `[${STEP_NAMES[m.step]}] ${m.content}`)),
-  returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
-  documents.length && section('updated_documents', 'These replace the versions you know:', ...documents.map((d) => documentSection(d.step, d.result))),
-  files.length && attached(files),
-  needsPlan && missingPlan(),
-  ending(step, true),
-].filter(Boolean).join('\n\n');
+export const buildReply = (step, { messages, documents, references = [], returned, files, isOutdated, needsPlan }) => {
+  const earlier = usesReferences(step) ? messages.filter((m) => m.step !== step) : [];
+  return [
+    earlier.length && section('earlier_messages', NOT_FOR_YOU, earlier.map(inputLine).join('\n\n')),
+    ...messages.filter((m) => !earlier.includes(m)).map((m) => (m.step === step ? m.content : `[${STEP_NAMES[m.step]}] ${m.content}`)),
+    returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
+    references.length && referenceSection(references, true),
+    documents.length && section('updated_documents', 'These replace the versions you know:', ...documents.map((d) => documentSection(d.step, d.result))),
+    files.length && attached(files),
+    needsPlan && missingPlan(),
+    ending(step, true, isOutdated),
+  ].filter(Boolean).join('\n\n');
+};
 
 // ---------- How a run ended ----------
 // Agents often wrap the marker in Markdown (**RESULT: PASS**) or copy its explanation in parentheses
@@ -191,7 +208,7 @@ function splitDocument(step, text) {
 function findDocument(step, body, earlier, isReply) {
   const last = splitDocument(step, body);
   if (last.document) return last;
-  if ((body.match(/^## /gm) ?? []).length >= OUTLINES[step].length) return { document: body, message: '' };
+  if ((body.match(/^## (?!Decisions)/gm) ?? []).length >= OUTLINES[step].length) return { document: body, message: '' };
   const before = earlier.map((text) => splitDocument(step, stripMarker(text)).document).findLast(Boolean);
   if (before) return { document: before, message: body };
   return isReply ? { document: '', message: body } : { document: body, message: '' };

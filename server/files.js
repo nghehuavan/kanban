@@ -101,6 +101,24 @@ export const describeUpload = (file) => ({
 /** Runs in the background. The retries cover an agent that is still closing and holds a file open. */
 export const removeUploads = (taskId) => fs.promises.rm(uploadDir(taskId), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   .catch((e) => console.error(`Could not delete the attachments of task ${taskId}: ${e.message}`));
+
+// ---------- Step documents as files, for the agents that open them when they need them ----------
+const documentDir = (taskId) => path.join(uploadDir(taskId), 'documents');
+export const documentPath = (taskId, step, version = 'latest') => path.join(documentDir(taskId), `${step}.${version === 'latest' ? version : `v${version}`}.md`);
+/** Write the folder again from the database, which stays the source. documents: [{ step, version, content }] with every version, in any order. */
+export function writeDocuments(taskId, documents) {
+  const latest = new Map();
+  for (const d of documents) if (d.version > (latest.get(d.step)?.version ?? 0)) latest.set(d.step, d);
+  try {
+    fs.rmSync(documentDir(taskId), { recursive: true, force: true });
+    if (documents.length) fs.mkdirSync(documentDir(taskId), { recursive: true });
+    for (const d of documents) fs.writeFileSync(documentPath(taskId, d.step, d.version), d.content);
+    for (const d of latest.values()) fs.writeFileSync(documentPath(taskId, d.step), d.content);
+  } catch (e) {
+    throw httpError(500, `Could not write the documents of this task: ${e.message}`);
+  }
+}
+
 /** Only files inside the upload folder may be attached */
 export const onlyUploads = (list) => (Array.isArray(list) ? list : [])
   .filter((a) => typeof a?.path === 'string' && path.resolve(a.path).startsWith(UPLOAD_DIR + path.sep));

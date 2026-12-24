@@ -1,4 +1,4 @@
-// The assistant: a chat about the board that stays open beside it
+// The assistant: a chat about the board, in a dialog above it and above the task
 import { S, STEP_NAMES, byId, currentProject, reload } from './store.js';
 import { $, el, icon, api, askConfirm, autoGrow, md, taskLinks, withLoading } from './ui.js';
 import { openAssistantSettings, selectProject } from './projects.js';
@@ -11,14 +11,14 @@ let running = null; // id of the chat the assistant is working in, whichever is 
 let live = { activity: '', text: '' }; // what it is doing now
 let seq = 0;
 
-const isOpen = () => !panel.classList.contains('hidden');
-export const isAssistantFocused = () => isOpen() && panel.contains(document.activeElement);
+export const isAssistantOpen = () => !panel.classList.contains('hidden');
 
 // ---------- Open and close ----------
 /** One button beside Research, and one in the task, which covers the first */
 const toggles = document.querySelectorAll('.assistant-toggle');
 function show(open) {
   panel.classList.toggle('hidden', !open);
+  $('#assistant-backdrop').classList.toggle('hidden', !open);
   for (const b of toggles) {
     b.classList.remove('has-news');
     b.setAttribute('aria-expanded', String(open));
@@ -30,13 +30,14 @@ export function closeAssistant() {
 }
 for (const b of toggles) {
   b.onclick = () => {
-    if (isOpen()) return closeAssistant();
+    if (isAssistantOpen()) return closeAssistant();
     show(true);
     render();
     input.focus();
   };
 }
 $('#assistant-close').onclick = closeAssistant;
+$('#assistant-backdrop').onclick = closeAssistant;
 $('#assistant-settings').onclick = () => openAssistantSettings(currentProject());
 $('#assistant-new').onclick = () => { openChat(null); input.focus(); };
 
@@ -60,6 +61,21 @@ async function openChat(id) {
   chat = loaded;
   render();
 }
+$('#assistant-delete').onclick = async () => {
+  const { id, title } = chat;
+  if (!await askConfirm(`Delete the chat "${title}"?\n\nIts messages and proposals are deleted too. Tasks and settings stay as they are. This cannot be undone.`, 'Delete chat')) return;
+  await withLoading($('#assistant-delete'), () => api('DELETE', `/api/assistant/chats/${id}`)).then(() => forgetChat(id)).catch(() => {}); // api() already showed the reason
+  input.focus();
+};
+/** A chat was deleted here or on another page. When it was on screen, the newest one takes its place. */
+function forgetChat(id) {
+  if (!chats.some((c) => c.id === id)) return;
+  chats = chats.filter((c) => c.id !== id);
+  if (chat?.id !== id) return renderHead();
+  chat = null;
+  render();
+  load().catch(() => {});
+}
 history.onchange = () => openChat(Number(history.value) || null).catch(() => {});
 let shownProject = null;
 document.addEventListener('project-changed', () => {
@@ -68,8 +84,8 @@ document.addEventListener('project-changed', () => {
   chat = null;
   chats = [];
   running = null;
-  if (isOpen() && !currentProject()) show(false);
-  else show(isOpen());
+  if (isAssistantOpen() && !currentProject()) show(false);
+  else show(isAssistantOpen());
   render();
   load().catch(() => {}); // api() already showed the reason
 });
@@ -188,20 +204,23 @@ function renderLive() {
       live.text ? el('div', { class: 'md', html: md(live.text) }) : el('div', { class: 'live-action' }, live.activity ? `${live.activity.replaceAll('_', ' ')}…` : 'Working…')));
   }
   $('#assistant-stop').classList.toggle('hidden', !here);
+  $('#assistant-delete').classList.toggle('hidden', !chat);
+  $('#assistant-delete').disabled = here;
   showSend();
 }
 const isAtEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
 const toEnd = () => { box.scrollTop = box.scrollHeight; };
 
 // ---------- Live updates ----------
-export function onAssistant({ project_id: projectId, chat_id: chatId, running: isRunning, activity, delta, message }) {
+export function onAssistant({ project_id: projectId, chat_id: chatId, running: isRunning, activity, delta, message, deleted }) {
   if (projectId !== S.projectId) return;
+  if (deleted) return forgetChat(chatId);
   if (isRunning && running !== chatId) live = { activity: '', text: '' };
   if (isRunning) running = chatId;
   else if (running === chatId) running = null;
   if (activity) live = { activity, text: '' };
   if (delta) live = { ...live, text: delta };
-  if (message && !['user', 'proposal'].includes(message.role) && !isOpen()) toggles.forEach((b) => b.classList.add('has-news'));
+  if (message && !['user', 'proposal'].includes(message.role) && !isAssistantOpen()) toggles.forEach((b) => b.classList.add('has-news'));
   if (chat?.id !== chatId) return showSend();
   const follow = isAtEnd() || message?.role === 'user';
   if (message) {
@@ -255,7 +274,7 @@ box.addEventListener('click', async (e) => {
       await selectProject(task.project_id);
       if (task.project_id !== S.projectId) return; // the user keeps editing the plan
     }
-    if (innerWidth <= 700) show(false); // there it covers the whole page
     await openTask(id, link.dataset.step || undefined);
+    if (openTaskId() === id) show(false); // it would cover the task
   } catch { /* api() already showed the reason */ }
 });

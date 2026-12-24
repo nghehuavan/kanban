@@ -1,9 +1,9 @@
 # Testing a change
 
 ## 1. Decide what to prove
-- Turn every requirement of the task and every line of the plan's Verification into a case with an expected result. Take the expected result from the requirement, not from what the code does now.
+- Turn every requirement of the task and of the user's messages into a case with an expected result. Take the expected result from the requirement, not from what the code does now.
 - Start where a failure would hurt most: the main flow, data, money, permissions, then the rest.
-- Read what Coding reports as checked and as different from the plan. Look for what is not covered.
+- When you open the documents of the earlier steps, look for what they do not cover.
 
 ## 2. Choose the cases
 Take those that can really happen here:

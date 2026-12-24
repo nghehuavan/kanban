@@ -7,7 +7,7 @@ import { renderBoard } from './js/board.js';
 import { openProject, selectProject, loadTasks, isPickerOpen, closePicker } from './js/projects.js';
 import { openResearch, onResearch, syncResearch } from './js/research.js';
 import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task.js';
-import { closeAssistant, isAssistantFocused, onAssistant, syncAssistant } from './js/assistant.js';
+import { closeAssistant, isAssistantOpen, onAssistant, syncAssistant } from './js/assistant.js';
 
 paintIcons();
 $('#btn-agents').onclick = openAgents;
@@ -27,7 +27,7 @@ document.addEventListener('keydown', (e) => {
   if (isConfirmOpen()) answerConfirm(false);
   else if (isPickerOpen()) closePicker(null);
   else if (isModalOpen()) requestCloseModal();
-  else if (isAssistantFocused()) closeAssistant();
+  else if (isAssistantOpen()) closeAssistant();
   else if (isTaskOpen()) { document.activeElement?.blur(); closeTask(); } // blur first so pending edits are saved
 });
 
