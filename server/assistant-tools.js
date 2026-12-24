@@ -108,6 +108,7 @@ const DEFINITIONS = [
 ];
 const byName = new Map(DEFINITIONS.map((d) => [d.name, d]));
 export const TOOLS = DEFINITIONS.map(({ run, ...tool }) => tool);
+export const QUERIES = TOOLS.filter((t) => t.name !== 'propose_changes');
 
 /** context: { projectId: the open project, propose(args) } */
 export function callTool(name, args, context) {

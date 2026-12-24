@@ -42,6 +42,7 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 - New sessions receive your messages.
 - When you run Coding without a `plan.md`, its agent writes one for the Plan step first, then goes on without waiting for approval.
 - Drag a card inside its column to change the order, or to another column to move the task there. A running task cannot leave its column.
+- The search box at the bottom of a column shows only its tasks whose title, description or `#ID` contain every word you type. Case and accents do not matter. To search in documents and chats too, ask the **Assistant**.
 
 ## Step documents
 
@@ -115,6 +116,17 @@ An agent can also study the project folder and propose these texts:
 - Chats are kept in the database until you delete them with the trash button in the list on the left. Stop the assistant first when it is answering there. An agent started from the chat goes on, and its result is on the board. The CLI may keep its own history of the session.
 - What it reads is sent to the provider of its agent, as in every step. It never sees the command and arguments of the AI agents.
 
+### API for other tools
+
+A script or another AI on this computer can use everything the assistant can do:
+
+- `GET /api/assistant/actions` lists the 8 queries and 9 changes, each with its description and fields.
+- `POST /api/assistant/actions` calls one: `{ "action": "find_tasks", "project_id": 1, "input": { "query": "login" } }`. `project_id` takes the place of the open project. It can be left out when the action needs none or names a task.
+
+A query answers at once. A change is only proposed: it appears as a new chat named `API: …` in the **Assistant** panel of the project, where you apply or dismiss it. The answer has a `chat_id`; `GET /api/assistant/chats/:id` shows what you decided. After a run you approved there, the assistant answers in that chat, as usual.
+
+Like the rest of the API it has no login, so do not open the port to a network you do not trust.
+
 ## Permissions
 
 Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on an agent is on by default for new agents:
@@ -155,6 +167,7 @@ server/skills/       Built-in skills, one Markdown file per step
 server/assistant.js  The assistant: chats, its runs, proposals and the results of the runs you approved
 server/assistant-cli.js    Its built-in rules, and how each CLI is limited to the tools of the board
 server/assistant-tools.js  The tools that read the board, served to the CLI as an MCP server
+server/assistant-actions.js  The same queries and changes as a REST API for tools outside the app
 server/proposals.js  The changes it may propose: checks, before and after, applying them
 server/runner.js     Starts the CLIs and parses their output
 server/agent-check.js  Finds the working CLIs and chooses the default agent

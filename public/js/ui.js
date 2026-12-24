@@ -29,6 +29,7 @@ const ICONS = {
   question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/>',
   warning: '<path d="M12 4L2.5 20h19zM12 10v4M12 17h.01"/>',
   chevron: '<path d="M9 6l6 6-6 6"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   spark: '<path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/>',
   sparkles: '<path d="M10 4l1.8 5.2L17 11l-5.2 1.8L10 18l-1.8-5.2L3 11l5.2-1.8zM18.5 3v4M16.5 5h4M18.5 16v5M16 18.5h5"/>',
   orbit: '<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-35 12 12)"/>',
@@ -65,6 +66,40 @@ export function field(label, control, { required, extra } = {}) {
     extra);
 }
 export function autoGrow(t) { t.style.height = 'auto'; t.style.height = `${t.scrollHeight + t.offsetHeight - t.clientHeight}px`; }
+/** Text to search in: "ĐĂNG NHẬP", "đăng nhập" and "dang nhap" are the same, as in the search of the assistant */
+export const searchText = (text) => String(text ?? '').normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd').toLowerCase();
+const AXES = {
+  y: { client: 'clientHeight', full: 'scrollHeight', offset: 'scrollTop', length: 'height', move: 'translateY', pointer: 'clientY' },
+  x: { client: 'clientWidth', full: 'scrollWidth', offset: 'scrollLeft', length: 'width', move: 'translateX', pointer: 'clientX' },
+};
+/** A scrollbar that lies over the content of box, so it takes no space. The box still scrolls by itself: wheel, touch and keys work as usual. */
+export function overlayScroll(box, axis = 'y') {
+  const { client, full, offset, length, move, pointer } = AXES[axis];
+  const thumb = el('div', { class: `scroll-thumb is-${axis} hidden`, 'aria-hidden': 'true' });
+  const measure = () => {
+    const seen = box[client], hidden = box[full] - seen;
+    return { hidden, seen, size: Math.max(28, (seen * seen) / box[full]) };
+  };
+  const place = () => {
+    const { hidden, seen, size } = measure();
+    thumb.classList.toggle('hidden', hidden <= 1);
+    if (hidden <= 1) return;
+    thumb.style[length] = `${size}px`;
+    thumb.style.transform = `${move}(${(box[offset] / hidden) * (seen - size)}px)`;
+  };
+  box.classList.add('scroll-box');
+  box.addEventListener('scroll', place, { passive: true });
+  new ResizeObserver(place).observe(box);
+  new MutationObserver(place).observe(box, { childList: true });
+  thumb.onpointerdown = (e) => {
+    e.preventDefault(); // no text selection
+    const from = e[pointer], start = box[offset];
+    thumb.setPointerCapture(e.pointerId);
+    thumb.onpointermove = (m) => { const { hidden, seen, size } = measure(); box[offset] = start + ((m[pointer] - from) * hidden) / (seen - size); };
+    thumb.onlostpointercapture = () => { thumb.onpointermove = null; };
+  };
+  return el('div', { class: 'scroll-area' }, box, thumb);
+}
 // Lock the button during API calls to prevent double submits
 export async function withLoading(btn, fn) {
   btn.classList.add('is-loading'); btn.disabled = true;

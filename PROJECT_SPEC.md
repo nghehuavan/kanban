@@ -71,6 +71,7 @@ server/
   assistant.js     Trợ lý: cuộc chat, chạy CLI, đề xuất, nhận kết quả của lần chạy đã duyệt
   assistant-cli.js   Rule có sẵn của trợ lý, và cách giới hạn từng CLI vào công cụ của bảng
   assistant-tools.js Công cụ đọc bảng, phục vụ CLI theo giao thức MCP
+  assistant-actions.js Cũng các truy vấn và thay đổi đó, dạng REST cho công cụ bên ngoài
   proposals.js     Các loại thay đổi được đề xuất: kiểm tra, trước và sau, áp dụng
   runner.js        Chạy CLI và đọc stream JSON
   files.js         Duyệt thư mục, gợi ý file, upload, ghi tài liệu của bước ra file
@@ -473,6 +474,8 @@ Antigravity để mô tả tham số công cụ trong file mà trợ lý không 
 
 **Công cụ.** CLI gọi `/api/assistant/mcp` (JSON-RPC) với một mã ngẫu nhiên, chỉ có hiệu lực trong lượt chạy đó. Các công cụ: `list_projects`, `find_tasks`, `get_task`, `get_document`, `get_messages`, `get_project`, `get_knowledge`, `list_agents`, `propose_changes`. Không công cụ nào ghi lên bảng. Tìm kiếm bỏ qua hoa thường và dấu. Text dài hơn 40.000 ký tự được chia phần, có `next_offset`. Lệnh và tham số của agent không bao giờ được trả về.
 
+**API cho công cụ bên ngoài.** `/api/assistant/actions` dùng chung định nghĩa và code với công cụ của trợ lý: 8 truy vấn (mọi công cụ trên trừ `propose_changes`) và 9 loại thay đổi bên dưới, mỗi loại là một thao tác. Server kiểm tra `input` theo `input_schema`: thiếu trường, trường lạ, sai kiểu, sai giá trị đều trả 400. Project lấy từ `project_id` của lệnh gọi, rồi `input.project_id`, rồi project của `input.task_id`. Truy vấn trả lời ngay. Thay đổi không bao giờ được áp dụng qua API này: nó thành một cuộc chat mới tên `API: …` với đúng một đề xuất. Thay đổi không hợp lệ thì không tạo cuộc chat.
+
 **Đề xuất** là một tin nhắn `proposal` với danh sách thay đổi: `create_task`, `update_task`, `edit_plan`, `move_task`, `update_project`, `update_step`, `update_knowledge`, `delete_task`, `run_step`.
 
 - Server kiểm tra ngay lúc đề xuất và lưu giá trị trước, sau, cùng những gì phải còn nguyên lúc áp dụng (`guard`). Khác đi thì dòng đó báo `Changed since this was proposed`.
@@ -514,6 +517,8 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `DELETE /api/assistant/chats/:id` | Xóa cuộc chat và tin nhắn của nó. 409 khi trợ lý đang trả lời trong đó |
 | `POST /api/assistant/proposals/:id/apply` | `{ indexes }`: các dòng được chọn. Trả về tin nhắn đề xuất |
 | `POST /api/assistant/proposals/:id/dismiss` | Bỏ đề xuất |
+| `GET /api/assistant/actions` | `{ usage, actions }`. Mỗi thao tác: `{ name, kind, description, input_schema }`, `kind` là `query` hoặc `change` |
+| `POST /api/assistant/actions` | `{ action, project_id?, input? }`. Truy vấn trả về dữ liệu. Thay đổi trả về `{ proposal_id, chat_id, state, note }` và chờ người dùng duyệt |
 | `POST /api/assistant/mcp` | Chỉ dành cho CLI của trợ lý, cần mã của lượt đang chạy |
 | `GET /api/fs/list?path=&hidden=1` | `{ path, parent, drives, dirs }` |
 | `GET /api/projects/:id/files?q=` | Gợi ý file |
@@ -590,15 +595,17 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 │ + Add    │ [thẻ]    │ [thẻ]    │          │          │          │
 │          │          │          │          │          │          │
 │          │          │          │          │          │          │
-│ AI Agents│          │          │          │          │          │
+│ AI Agents│ ⌕ Search │ ⌕ Search │ ⌕ Search │ ⌕ Search │ ⌕ Search │
 └──────────┴──────────┴──────────┴──────────┴──────────┴──────────┘
 ```
 
-**Bảng.** Mỗi cột là một khung bo góc, viền trên mang màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Cột Plan đến Test có nút cài đặt ở đầu dòng tên cột, mở form của bước. Dưới tên cột là một dòng riêng có nhãn `Agent` và tên agent mặc định của bước. Thẻ hiện tiêu đề, `#id`, agent riêng của task nếu có, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả trong cùng cột đổi thứ tự, sang cột khác thì chuyển bước (Move hoặc Return, cùng luật với nút); thẻ đang chạy không rời cột được. `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
+**Bảng.** Mỗi cột là một khung bo góc, viền trên mang màu cột: Plan `#5b9dff`, Coding `#ffb547`, Review `#b98aff`, Test `#4cc9c0`, Done `#4fd18b`. Cột Plan đến Test có nút cài đặt ở đầu dòng tên cột, mở form của bước. Dưới tên cột là một dòng riêng có nhãn `Agent` và tên agent mặc định của bước. Thẻ hiện `#id`, tiêu đề, agent riêng của task nếu có, trạng thái và một nút chính theo thứ tự ưu tiên: Stop; không nút nếu đang chờ trả lời; Move to …; Return to … khi Failed; Run. Kéo thả trong cùng cột đổi thứ tự, sang cột khác thì chuyển bước (Move hoặc Return, cùng luật với nút); thẻ đang chạy không rời cột được. `position` mới là trung bình hai thẻ kề bên. Project đang chọn lưu trong `localStorage`.
+
+Chân mỗi cột có ô tìm, chỉ lọc task của cột đó: mọi từ phải có trong tiêu đề, mô tả hoặc `#id`, không phân biệt hoa thường và dấu. Khi đang lọc thì hiện số task khớp trên tổng số, ví dụ `4/25`. Esc xóa ô tìm; đổi project thì mọi ô tìm trống lại. Kéo thả khi đang lọc vẫn tính vị trí theo cả các task đang ẩn. Khung cột chỉ dựng một lần, cập nhật trực tiếp chỉ vẽ lại đầu cột và thẻ, nên không làm mất con trỏ trong ô tìm. Cột và bảng dùng thanh cuộn nổi (`overlayScroll` trong `ui.js`): ẩn thanh cuộn của trình duyệt và vẽ một thanh mảnh nằm trên phần đệm, không chiếm chỗ, kéo được.
 
 **Dialog chi tiết task** (giữa màn hình, rộng tối đa 900px, cao tối đa 860px; đóng bằng nút ✕, phím Esc hoặc bấm ra nền, và hỏi lại khi còn tin nhắn chưa gửi):
 
-- Tiêu đề và mô tả sửa tại chỗ, lưu khi rời ô.
+- `#id` đứng trước tiêu đề. Tiêu đề và mô tả sửa tại chỗ, lưu khi rời ô.
 - Bốn tab bước có icon trạng thái. Tab của bước khác chỉ để xem, kèm nút quay về bước hiện tại.
 - Trạng thái, tên agent, số lần chạy, và nút `Latest: <bước>.md v<n>` để cuộn tới bản mới nhất.
 - Khung chat theo thời gian: người dùng bên phải, agent bên trái, lỗi và cảnh báo đúng vị trí. Khi agent chạy, cuối khung chat có bong bóng cho biết agent đang làm gì. Suy nghĩ giữa chừng và lệnh gọi tool nằm trong **Log**, mặc định đóng.
@@ -616,7 +623,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Form của bước:** prompt, rule, rule cố định (chỉ đọc, thu gọn), ô nhập skill của bước đó, công tắc **Use built-in skills** và nội dung skill có sẵn (chỉ đọc, thu gọn).
 
-**Trợ lý:** nút có icon tai nghe và chữ `Assistant`, cùng kiểu và nằm ngay trước nút Research. Dialog task che nút này, nên trên đầu dialog có thêm một nút chỉ có icon. Đóng bằng nút ✕, phím Esc hoặc bấm ra nền; nội dung đang gõ được giữ. Nút có chấm báo khi có tin mới mà khung đang đóng. Khung mở giữa màn hình trên nền tối, rộng tối đa 1140px, cao tối đa 860px, nằm trên dialog task và dưới các hộp thoại khác; dưới 700px thì phủ cả trang. Đầu khung có tên project, tên agent và nút cài đặt. Cột bên trái rộng 240px có nút **New chat** và lịch sử chat của project, mới nhất ở trên; mỗi dòng có tên, thời gian tạo (hoặc `Answering…`) và nút xóa (hỏi lại trước khi xóa, tắt khi trợ lý đang trả lời trong đó). Dưới 700px thì cột này nằm trên khung chat; xóa xong thì hiện cuộc chat mới nhất còn lại. Thẻ đề xuất có ô chọn từng dòng khi có nhiều dòng, phần trước và sau, nút **Dismiss** và **Apply**, **Delete** hoặc **Run**. Xóa thì hỏi thêm một lần. Chạy thì hỏi khi project đang có agent khác chạy. Link `[chữ](task:12/plan)` trong câu trả lời mở task ở đúng bước và đóng khung, và chuyển project nếu cần. **Form của trợ lý:** agent, prompt, rule, rule có sẵn (chỉ đọc), skill.
+**Trợ lý:** nút có icon tai nghe và chữ `Assistant`, cùng kiểu và nằm ngay trước nút Research. Dialog task che nút này, nên trên đầu dialog có thêm một nút chỉ có icon. Đóng bằng nút ✕, phím Esc hoặc bấm ra nền; nội dung đang gõ được giữ. Nút có chấm báo khi có tin mới, hoặc đề xuất từ công cụ bên ngoài, mà khung đang đóng. Khung mở giữa màn hình trên nền tối, rộng tối đa 1140px, cao tối đa 860px, nằm trên dialog task và dưới các hộp thoại khác; dưới 700px thì phủ cả trang. Đầu khung có tên project, tên agent và nút cài đặt. Cột bên trái rộng 240px có nút **New chat** và lịch sử chat của project, mới nhất ở trên; mỗi dòng có tên, thời gian tạo (hoặc `Answering…`) và nút xóa (hỏi lại trước khi xóa, tắt khi trợ lý đang trả lời trong đó). Dưới 700px thì cột này nằm trên khung chat; xóa xong thì hiện cuộc chat mới nhất còn lại. Thẻ đề xuất có ô chọn từng dòng khi có nhiều dòng, phần trước và sau, nút **Dismiss** và **Apply**, **Delete** hoặc **Run**. Xóa thì hỏi thêm một lần. Chạy thì hỏi khi project đang có agent khác chạy. Link `[chữ](task:12/plan)` trong câu trả lời mở task ở đúng bước và đóng khung, và chuyển project nếu cần. **Form của trợ lý:** agent, prompt, rule, rule có sẵn (chỉ đọc), skill.
 
 **Chung:** Esc đóng lớp trên cùng trước. Nút bị khóa khi đang gọi API. `api()` tự hiện lỗi bằng toast. Dưới 700px, form chuyển thành một cột.
 

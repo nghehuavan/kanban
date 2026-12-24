@@ -32,6 +32,7 @@ function needChat(id, projectId) {
 const toMessage = ({ changes, ...m }) => ({ ...m, changes: changes && JSON.parse(changes) });
 const listMessages = (chatId) => db.prepare('SELECT * FROM assistant_messages WHERE chat_id=? ORDER BY id').all(chatId).map(toMessage);
 const findMessage = (id) => { const m = db.prepare('SELECT * FROM assistant_messages WHERE id=?').get(id); return m && toMessage(m); };
+const createChat = (projectId, title) => db.prepare('INSERT INTO assistant_chats (project_id, title) VALUES (?, ?)').run(projectId, title.replace(/\s+/g, ' ').slice(0, 60)).lastInsertRowid;
 const isRunning = (chat) => runs.get(chat.project_id)?.chatId === chat.id;
 
 export function listChats(projectId) {
@@ -106,8 +107,7 @@ export function send(projectId, body) {
   if (!content) throw httpError(400, 'Write a message first');
   if (runs.has(projectId)) throw httpError(409, 'The assistant is already answering in this project');
   const task = body.task_id ? getTask(body.task_id) : null;
-  const chatId = body.chat_id ? needChat(body.chat_id, projectId).id
-    : db.prepare('INSERT INTO assistant_chats (project_id, title) VALUES (?, ?)').run(projectId, content.replace(/\s+/g, ' ').slice(0, 60)).lastInsertRowid;
+  const chatId = body.chat_id ? needChat(body.chat_id, projectId).id : createChat(projectId, content);
   const earlier = listMessages(chatId);
   addMessage(chatId, 'user', content);
   start(project, needChat(chatId), earlier, turnPrompt(project, task, proposalResults(earlier), section('message', content)));
@@ -183,6 +183,13 @@ function propose(chatId, { summary, changes }) {
   const { project_id: projectId } = needChat(chatId);
   const id = addMessage(chatId, 'proposal', String(summary ?? '').trim() || 'Proposed changes', prepare(changes, projectId));
   return { proposal_id: id, state: 'pending', note: 'The user sees it now and decides.' };
+}
+/** A change from a tool outside the app gets its own chat, where the user decides. A change that cannot work leaves none. */
+export function proposeFromOutside(projectId, change) {
+  const changes = prepare([change], projectId);
+  const chatId = createChat(projectId, `API: ${changes[0].label}`);
+  const id = addMessage(chatId, 'proposal', 'Proposed by a tool outside the app', changes);
+  return { proposal_id: id, chat_id: chatId, state: 'pending', note: 'Nothing has changed yet. The user decides in the Assistant panel.' };
 }
 function needPending(id) {
   const message = findMessage(id);

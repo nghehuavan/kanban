@@ -54,6 +54,13 @@ async function load(id) {
   live = { activity: list.running?.activity ?? '', text: '' };
   await openChat(id !== undefined ? id : running ?? chats[0]?.id ?? null);
 }
+/** A chat that was started elsewhere, by a tool outside the app or on another page. The one on screen stays. */
+async function refreshHistory(projectId) {
+  const list = await api('GET', `/api/projects/${projectId}/assistant`);
+  if (projectId !== S.projectId) return;
+  chats = list.chats;
+  renderHistory();
+}
 async function openChat(id) {
   const mine = ++seq;
   const loaded = id ? await api('GET', `/api/assistant/chats/${id}`) : null;
@@ -231,6 +238,10 @@ export function onAssistant({ project_id: projectId, chat_id: chatId, running: i
   if (activity) live = { activity, text: '' };
   if (delta) live = { ...live, text: delta };
   if (message && !['user', 'proposal'].includes(message.role) && !isAssistantOpen()) toggles.forEach((b) => b.classList.add('has-news'));
+  if (message?.role === 'proposal' && !chats.some((c) => c.id === chatId)) {
+    if (!isAssistantOpen()) toggles.forEach((b) => b.classList.add('has-news')); // no answer of the assistant follows this one
+    refreshHistory(projectId).catch(() => {}); // api() already showed the reason
+  }
   if (chat?.id !== chatId) return showSend();
   const follow = isAtEnd() || message?.role === 'user';
   if (message) {

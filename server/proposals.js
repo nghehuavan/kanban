@@ -34,7 +34,7 @@ function differences(input, now, fields) {
 
 /**
  * One entry per type of change.
- * help and fields: what the agent is told and may send. describe(input): { label, before, after }, or an error when the change cannot work.
+ * help and fields: what the agent is told and may send. required: the fields it cannot do without. describe(input): { label, before, after }, or an error when the change cannot work.
  * alone: 'change' when it must be the only change of a proposal, 'type' when it only goes with others of its type.
  * guard(input): what must still be the same when the user applies it. apply(input, guard): may return more for the result.
  */
@@ -42,6 +42,7 @@ const TYPES = {
   create_task: {
     help: 'a new task in the column Plan. title, description?, project_id?',
     fields: ['project_id', 'title', 'description'],
+    required: ['title'],
     describe(input) {
       const title = text(input.title);
       if (!title) throw httpError(400, 'A task needs a title');
@@ -53,6 +54,7 @@ const TYPES = {
   update_task: {
     help: 'title? and description? of task_id',
     fields: ['task_id', 'title', 'description'],
+    required: ['task_id'],
     describe(input) {
       const task = getTask(input.task_id);
       if (input.title !== undefined && !text(input.title)) throw httpError(400, 'A task needs a title');
@@ -64,6 +66,7 @@ const TYPES = {
   edit_plan: {
     help: 'the complete new content of the plan.md that task_id already has. Later results become outdated',
     fields: ['task_id', 'content'],
+    required: ['task_id', 'content'],
     describe(input) {
       const task = getTask(input.task_id);
       const { content } = getDocument(task.id, 'plan.md');
@@ -78,6 +81,7 @@ const TYPES = {
   move_task: {
     help: 'move task_id to the column "to" without running anything. message?: a note for the agent, only when the task goes back',
     fields: ['task_id', 'to', 'message'],
+    required: ['task_id', 'to'],
     describe(input) {
       const task = getTask(input.task_id);
       const back = task.actions.returnTo.includes(input.to);
@@ -94,6 +98,7 @@ const TYPES = {
   update_project: {
     help: 'name?, prompt? and rules? of a project. The prompt and rules go to every step',
     fields: ['project_id', 'name', ...PROJECT_TEXTS],
+    required: [],
     describe(input) {
       const project = getProject(input.project_id);
       if (input.name !== undefined && !text(input.name)) throw httpError(400, 'A project needs a name');
@@ -106,6 +111,7 @@ const TYPES = {
   update_step: {
     help: 'prompt?, rules? and skills? of one step in a project',
     fields: ['project_id', 'step', ...STEP_TEXTS],
+    required: ['step'],
     describe(input) {
       const project = getProject(input.project_id);
       if (!STEPS.includes(input.step)) throw httpError(400, `Choose a step: ${STEPS.join(', ')}`);
@@ -118,6 +124,7 @@ const TYPES = {
   update_knowledge: {
     help: 'the complete new content of a knowledge document. kind, content, steps? that receive it (needed for a new document), name for a skill, which must exist',
     fields: ['project_id', 'kind', 'name', 'content', 'steps'],
+    required: ['kind', 'content'],
     describe(input) {
       const project = getProject(input.project_id);
       const now = findKnowledge(input);
@@ -138,6 +145,7 @@ const TYPES = {
   delete_task: {
     help: 'delete task_id with its results, messages and attachments. Goes only with other deletions',
     fields: ['task_id'],
+    required: ['task_id'],
     alone: 'type',
     describe: (input) => ({ label: `Delete ${quote(getTask(input.task_id).title)}`, before: null, after: null }),
     guard: (input) => situation(getTask(input.task_id)),
@@ -146,6 +154,7 @@ const TYPES = {
   run_step: {
     help: 'let the agent of a step work on task_id; the only change of a proposal. step?: the column to move to first, default the current one. mode?: "run" (default) starts the step, "reply" sends message to the agent of the current column in its session, to ask or answer something. message?: what the user wants from this run, in their words, e.g. a limit or a correction. It is sent to the agent, and is needed for "reply"',
     fields: ['task_id', 'step', 'mode', 'message'],
+    required: ['task_id'],
     alone: 'change',
     describe(input) {
       const task = getTask(input.task_id);
@@ -208,6 +217,11 @@ export const CHANGES_SCHEMA = {
     },
   },
 };
+
+/** The same types one by one, each with only its own fields: [{ name, description, inputSchema }] */
+export const CHANGES = Object.entries(TYPES).map(([name, { help, fields, required }]) => ({
+  name, description: help, inputSchema: { type: 'object', properties: pick(CHANGES_SCHEMA.items.properties, fields), required },
+}));
 
 /** Check the changes an agent sent and describe them for the user. Returns [{ type, label, before, after, project_id, task_id, input, guard }] */
 export function prepare(changes, projectId) {

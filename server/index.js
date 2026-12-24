@@ -8,6 +8,7 @@ import { MulterError } from 'multer';
 import { WebSocketServer } from 'ws';
 import { UPLOAD_DIR, markInterrupted } from './db.js';
 import * as assistant from './assistant.js';
+import { callAction, listActions } from './assistant-actions.js';
 import { ASSISTANT_RULES } from './assistant-cli.js';
 import { checkAgent, checkType } from './agent-check.js';
 import * as files from './files.js';
@@ -95,6 +96,8 @@ route('get', '/api/assistant/chats/:id', assistant.getChat);
 route('delete', '/api/assistant/chats/:id', assistant.deleteChat);
 route('post', '/api/assistant/proposals/:id/apply', assistant.applyProposal);
 route('post', '/api/assistant/proposals/:id/dismiss', assistant.dismissProposal);
+route('get', '/api/assistant/actions', listActions); // these two are for tools outside the app
+route('post', '/api/assistant/actions', (id, body) => callAction(body));
 app.all('/api/assistant/mcp', assistant.handleMcp); // for the CLI of the assistant, not for the page
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));

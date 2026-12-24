@@ -22,6 +22,7 @@ export async function openTask(id, step) {
   }
   task = loaded;
   viewed = step || homeStep();
+  $('#task-number').textContent = `#${task.id}`;
   $('#task-title').value = task.title;
   $('#task-desc').value = task.description;
   $('#desc-box').open = !task.messages.length;
