@@ -53,7 +53,7 @@ export const defaultReturn = (task) => (task.actions.returnTo.includes('coding')
 export function mainAction(task) {
   const { actions } = task;
   if (actions.stop) return { label: 'Stop', icon: 'stop', cls: 'is-danger is-outlined', go: () => stop(task) };
-  if (actions.reply) return null; // answered in the task dialog
+  if (task.state === 'waiting') return null; // answered in the task dialog
   if (actions.next) return { label: nextLabel(task), icon: 'next', cls: 'is-link', go: () => next(task) };
   if (task.state === 'done' && task.verdict === 'fail' && !task.stale) return { label: `Return to ${STEP_NAMES[defaultReturn(task)]}`, icon: 'back', cls: 'is-warning is-outlined', go: () => sendBack(task, defaultReturn(task)) };
   if (actions.run) return { label: runLabel(task), icon: 'play', cls: '', go: () => run(task) };

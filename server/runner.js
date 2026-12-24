@@ -63,7 +63,7 @@ function describeTool(name, input) {
 
 /**
  * One parser per CLI. Each takes one parsed JSON line and calls:
- * ev.session(id), ev.text(delta, key), ev.textEnd(key), ev.tool(description), ev.ask(), ev.result({ error, text, denials })
+ * ev.session(id), ev.text(delta, key), ev.textEnd(key), ev.tool(description), ev.ask(), ev.result({ error, text, denials, lost })
  */
 const PARSERS = {
   claude(ev) {
@@ -84,7 +84,8 @@ const PARSERS = {
       } else if (o.type === 'result') {
         const denials = (o.permission_denials || []).map((d) => describeTool(d.tool_name, d.tool_input));
         const failed = o.is_error || String(o.subtype).startsWith('error');
-        ev.result({ error: failed ? o.result || o.subtype || 'The CLI reported an error' : '', text: o.result, denials });
+        const errors = Array.isArray(o.errors) ? o.errors.join('\n') : '';
+        ev.result({ error: failed ? o.result || errors || o.subtype || 'The CLI reported an error' : '', text: o.result, denials, lost: o.startup_failure_reason === 'resume_target_not_found' });
       }
     };
   },
@@ -123,7 +124,8 @@ const PARSERS = {
 
 /**
  * Run the CLI. Returns { child, done }; child is null when it could not start.
- * done resolves to { cliError, texts, denials, asked }, plus missing: true when the command was not found.
+ * done resolves to { cliError, texts, denials, asked }, plus missing: true when the command was not found,
+ * and sessionLost: true when the session to continue does not exist any more.
  * hooks: onSession(id), onText(content), onTool(description), onDelta(key, text)
  */
 export function runCli(agent, { prompt, sessionId, cwd }, hooks) {
@@ -165,13 +167,13 @@ export function runCli(agent, { prompt, sessionId, cwd }, hooks) {
       hooks.onDelta(key, buffers.get(key));
     },
     textEnd: (key) => {
-      const content = buffers.get(key)?.trim();
+      const content = buffers.get(key)?.replaceAll('\r\n', '\n').trim();
       buffers.delete(key);
       if (content) say(content);
     },
     tool: (description) => hooks.onTool(description),
     ask: () => { asked = true; },
-    result: ({ error, text, denials }) => { result = { error: String(error), text: typeof text === 'string' ? text.trim() : '', denials }; },
+    result: ({ error, text, denials, lost }) => { result = { error: String(error), text: typeof text === 'string' ? text.trim() : '', denials, lost }; },
   };
   const parse = PARSERS[agent.type](ev);
   const handleLine = (line) => {
@@ -203,7 +205,8 @@ export function runCli(agent, { prompt, sessionId, cwd }, hooks) {
       if (signal) cliError ||= `The CLI was terminated (${signal})`;
       else if (code !== 0) cliError ||= stderr.trim() || raw.join('\n') || `The CLI exited with code ${code}`;
       else if (!result) cliError = raw.join('\n') || stderr.trim() || 'The CLI ended without a final result';
-      resolve({ cliError: cliError.slice(-2000), texts, denials: result?.denials || [], asked });
+      const sessionLost = !!result?.lost || /No conversation found with session ID/.test(cliError + stderr);
+      resolve({ cliError: cliError.slice(-2000), texts, denials: result?.denials || [], asked, sessionLost });
     });
   });
   return { child, done };

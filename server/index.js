@@ -79,8 +79,8 @@ route('post', '/api/tasks/:id/return', tasks.returnStep);
 route('post', '/api/tasks/:id/stop', tasks.stopStep);
 route('put', '/api/tasks/:id/documents/:name', (id, body, req) => tasks.savePlan(id, req.params.name, body));
 app.get('/api/tasks/:id/documents/:name', (req, res) => {
-  const { result } = tasks.getDocument(Number(req.params.id), req.params.name);
-  res.attachment(`task-${Number(req.params.id)}-${req.params.name}`).type('text/markdown').send(`${result}\n`);
+  const { step, version, content } = tasks.getDocument(Number(req.params.id), req.params.name, req.query.version && Number(req.query.version));
+  res.attachment(`task-${Number(req.params.id)}-${step}-v${version}.md`).type('text/markdown').send(`${content}\n`);
 });
 route('delete', '/api/tasks/:id/messages/:messageId', (id, body, req) => tasks.deleteInput(id, Number(req.params.messageId)));
 route('post', '/api/tasks/:id/uploads', (id, body, req) => req.files.map(files.describeUpload),

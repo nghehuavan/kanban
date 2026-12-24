@@ -1,11 +1,12 @@
-// One task: a tab per step with its document, conversation and log, the actions of the current step, and the message box
+// One task: a tab per step with the chat, the document versions and the log, the actions of the current step, and the message box
 import { S, STEPS, STEP_NAMES, byId, stateOf, run, reply, stop, next, sendBack, runLabel, defaultReturn } from './store.js';
 import { $, el, icon, api, autoGrow, md, withLoading, toast, askConfirm } from './ui.js';
 
 let task = null; // full task from GET /api/tasks/:id
 let viewed = 'plan'; // step shown in the dialog
-let draft = null; // plan.md while it is being edited: { input, original, runCount }
+let draft = null; // plan.md while it is being edited: { input, original, version }
 let seq = 0;
+const toggled = new Map(); // document id -> open or closed by the user
 export const isTaskOpen = () => !!task;
 
 export async function openTask(id) {
@@ -13,7 +14,10 @@ export async function openTask(id) {
   const mine = ++seq;
   const loaded = await api('GET', `/api/tasks/${id}`);
   if (mine !== seq) return; // another task was opened meanwhile
-  if (task?.id !== id) clearComposer();
+  if (task?.id !== id) {
+    clearComposer();
+    toggled.clear();
+  }
   task = loaded;
   viewed = homeStep();
   $('#task-title').value = task.title;
@@ -32,6 +36,7 @@ export async function closeTask(force = false) {
   seq++;
   task = null;
   draft = null;
+  shown = '';
   clearComposer();
   $('#task-panel').classList.add('hidden');
   return true;
@@ -61,18 +66,21 @@ async function leaveDraft() {
   draft = null;
   return true;
 }
-function editPlan(row) {
+function editPlan(doc) {
   const input = el('textarea', { class: 'textarea doc-editor', 'aria-label': 'plan.md', oninput: () => autoGrow(input) });
-  input.value = row.result;
-  draft = { input, original: row.result, runCount: row.run_count };
+  input.value = doc.content;
+  draft = { input, original: doc.content, version: doc.version };
+  toggled.delete(doc.id); // it is open while it is edited, and folds when a newer version comes
   render();
+  autoGrow(input);
   input.focus({ preventScroll: true });
   input.setSelectionRange(0, 0);
+  documentNode(doc)?.scrollIntoView({ block: 'start' });
 }
 function draftActions() {
   const save = el('button', { class: 'button is-small is-link', onclick: () => withLoading(save, async () => {
-    const { input, runCount } = draft;
-    const saved = await api('PUT', `/api/tasks/${task.id}/documents/plan.md`, { content: input.value, run_count: runCount });
+    const { input, version } = draft;
+    const saved = await api('PUT', `/api/tasks/${task.id}/documents/plan.md`, { content: input.value, version });
     draft = null;
     if (task?.id !== saved.id) return;
     seq++; // this answer is newer than a refresh on its way
@@ -93,44 +101,62 @@ function render() {
   renderActions(); // first, because its height decides how far the log scrolls
   renderStep(task.steps.find((s) => s.step === viewed));
 }
-/** The Markdown document of a step, or the editor of plan.md */
-function renderDocument(row) {
-  const box = $('#step-result');
-  box.classList.toggle('hidden', !row.result);
-  if (!row.result || (draft && box.contains(draft.input))) return; // a live update must not disturb typing
-  const name = `${row.step}.md`;
-  const note = row.state !== 'done' ? 'From the last complete run' : row.stale ? 'Outdated, run again' : '';
-  const canEdit = row.step === 'plan' && task.step !== 'done' && !task.actions.stop;
-  box.replaceChildren(
-    el('div', { class: 'result-head' }, icon('file'), name,
-      row.verdict ? el('span', { class: `tag is-${row.verdict}` }, row.verdict === 'pass' ? 'Passed' : 'Failed') : null,
-      note && !draft ? el('span', { class: 'c-stale' }, note) : null,
-      el('span', { class: 'spacer' }),
-      ...(draft ? [] : [
-        canEdit ? el('button', { class: 'button is-small is-quiet', onclick: () => editPlan(row) }, icon('edit'), el('span', {}, 'Edit')) : null,
-        el('a', { class: 'button is-small is-quiet', href: `/api/tasks/${task.id}/documents/${name}`, download: '', title: `Download ${name}`, 'aria-label': `Download ${name}` }, icon('download')),
-      ])),
-    draft ? draft.input : el('div', { class: 'md', html: md(row.result) }),
-    draft ? el('p', { class: 'help' }, 'The next steps work from this version. Later results that already exist become outdated.') : '');
-  if (draft) autoGrow(draft.input);
+const latestOf = (step) => task.documents.findLast((d) => d.step === step);
+const documentNode = (doc) => $(`#chat [data-document="${doc.id}"]`);
+/** One version of a document, at the end of the message that brought it. The latest plan.md can be edited in place. */
+function documentCard(doc) {
+  const name = `${doc.step}.md`;
+  const row = task.steps.find((s) => s.step === doc.step);
+  const latest = latestOf(doc.step) === doc;
+  const editing = latest && draft && doc.step === 'plan';
+  const canEdit = latest && !draft && doc.step === 'plan' && task.step !== 'done' && !task.actions.stop;
+  const tag = (text, cls = '') => el('span', { class: `tag ${cls}` }, text);
+  const card = el('details', { class: `doc-card ${latest ? 'is-latest' : ''}`, 'data-document': doc.id },
+    el('summary', {}, icon('file'), el('span', {}, `${name} v${doc.version}`),
+      latest ? tag('Latest') : null,
+      doc.verdict ? tag(doc.verdict === 'pass' ? 'Passed' : 'Failed', `is-${doc.verdict}`) : null,
+      doc.author === 'user' ? el('span', { class: 'muted' }, 'Edited by you') : null,
+      latest && row.stale ? el('span', { class: 'c-stale' }, 'Outdated') : null),
+    el('div', { class: 'doc-tools' },
+      canEdit ? el('button', { class: 'button is-small is-quiet', onclick: () => editPlan(doc) }, icon('edit'), el('span', {}, 'Edit')) : null,
+      el('a', { class: 'button is-small is-quiet', href: `/api/tasks/${task.id}/documents/${name}?version=${doc.version}`, download: '' }, icon('download'), el('span', {}, 'Download'))),
+    el('div', { class: 'doc-body' }, ...(editing
+      ? [draft.input, el('p', { class: 'help' }, 'Saving adds a version. The next steps work from it, and later results that already exist become outdated.')]
+      : [el('div', { class: 'md', html: md(doc.content) })])));
+  card.open = editing || (toggled.get(doc.id) ?? latest);
+  card.querySelector('summary').addEventListener('click', () => toggled.set(doc.id, !card.open)); // open changes after the click
+  return card;
 }
+/** The plan is being edited in the chat, and a live update must not disturb that */
+const isTyping = () => draft && $('#chat').contains(draft.input);
+let shown = ''; // what the chat was last scrolled for
 function renderStep(row) {
   const state = stateOf(row);
+  const latest = latestOf(row.step);
   $('#step-meta').replaceChildren(
     el('span', { class: `state c-${state.key}` }, state.icon ? icon(state.icon) : null, state.label),
-    ...(row.run_count ? [el('span', {}, row.agent_name), el('span', {}, `Runs: ${row.run_count}`)] : []));
-  renderDocument(row);
-  const messages = task.messages.filter((m) => m.step === viewed);
-  // A finished step can still carry a warning, e.g. a refused command
-  const notes = row.state === 'done' ? messages.filter((m) => m.role === 'system') : [];
-  $('#step-notes').replaceChildren(...notes.map((m) => el('p', {}, m.content)));
-  showMessages(messages.filter((m) => !notes.includes(m)));
+    ...(row.run_count ? [el('span', {}, row.agent_name), el('span', {}, `Runs: ${row.run_count}`)] : []),
+    ...(latest ? [el('button', { class: 'link-button', title: 'Show it in the chat', onclick: () => {
+      const card = documentNode(latest);
+      if (!card) return;
+      toggled.set(latest.id, true);
+      card.open = true;
+      card.scrollIntoView({ block: 'start' });
+    } }, `Latest: ${row.step}.md v${latest.version}`)] : []));
+  if (isTyping()) return;
+  live = '';
+  showMessages(task.messages.filter((m) => m.step === viewed));
   if (draft) return;
+  const now = `${task.id} ${row.step} ${row.state} ${$('#chat').lastElementChild?.dataset.id}`;
+  if (now === shown) return; // nothing new to read, e.g. after another agent was chosen
+  shown = now;
   const body = $('#task-body');
-  body.scrollTop = ['running', 'waiting', 'error'].includes(row.state) ? body.scrollHeight : 0;
+  if (['running', 'waiting', 'error'].includes(row.state)) body.scrollTop = body.scrollHeight;
+  else if ($('#chat').lastElementChild) $('#chat').lastElementChild.scrollIntoView({ block: 'start' }); // a document reads from its start
+  else body.scrollTop = 0;
 }
 const mentions = (html) => html.replace(/(^|\s)@([\w./-]+)/g, '$1<span class="mention">@$2</span>');
-/** What the agent thinks and does on the way. The conversation has only the messages of the user, and the questions and results of the agent. */
+/** What the agent thinks and does on the way. The chat has only the messages of the user, the replies of the agent, and problems. */
 const isLog = (m) => m.role === 'tool' || (m.role === 'assistant' && !m.final);
 function showMessages(messages) {
   $('#chat').replaceChildren(...messages.filter((m) => !isLog(m)).map(renderMessage));
@@ -143,30 +169,38 @@ function addMessage(m) {
   showCounts();
 }
 const renderLogEntry = (m) => (m.role === 'tool' ? el('div', { class: 'log-tool' }, m.content) : el('div', { class: 'md', html: md(m.content) }));
-/** Hide what is empty. The closed log still tells what the agent is doing. */
+let live = ''; // what the agent is writing now
+/** Hide what is empty, and tell what the agent is doing while it runs */
 function showCounts() {
   const entries = $('#log').children;
   const running = task.steps.find((s) => s.step === viewed).state === 'running';
-  $('#chat-box').classList.toggle('hidden', !$('#chat').childElementCount);
-  $('#log-box').classList.toggle('hidden', !entries.length && !running);
+  $('#log-box').classList.toggle('hidden', !entries.length);
   $('#log-count').textContent = entries.length || '';
-  $('#log-last').textContent = !running ? '' : entries.length ? entries[entries.length - 1].textContent.trim().slice(0, 200) : 'Starting…';
+  $('#live').classList.toggle('hidden', !running);
+  if (!running) return;
+  const last = entries[entries.length - 1];
+  $('#live').replaceChildren(
+    el('div', { class: 'msg-head' }, icon('loading', 'c-running'), el('b', {}, 'Agent')),
+    live ? el('div', { class: 'md', html: md(live) }) : el('div', { class: 'live-action' }, last ? last.textContent.trim().slice(0, 200) : 'Working…'));
 }
 function renderMessage(m) {
   const node = el('div', { class: `msg ${m.role}`, 'data-id': m.id });
   const text = el('div', { class: m.role === 'assistant' ? 'md' : '' });
-  // The document is already shown above the conversation
-  if (m.role === 'assistant' && m.content === task.steps.find((s) => s.step === m.step)?.result) text.append(icon('file'), ` Wrote ${m.step}.md`);
-  else if (m.role === 'assistant') text.innerHTML = md(m.content);
+  if (m.role === 'assistant') text.innerHTML = md(m.content);
   else text.textContent = m.content;
   if (m.role === 'user') text.innerHTML = mentions(text.innerHTML);
-  node.append(text);
+  if (m.content) node.append(text);
   if (m.attachments.length) {
     node.append(el('div', { class: 'atts' }, m.attachments.map((a) => el('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.isImage ? el('img', { src: a.url, alt: a.name }) : a.name))));
   }
+  const doc = m.document_id && task.documents.find((d) => d.id === m.document_id);
+  if (doc) {
+    node.classList.add('has-document');
+    node.append(documentCard(doc));
+  }
   if (m.role === 'user' || m.role === 'assistant') {
     node.prepend(el('div', { class: 'msg-head' }, el('b', {}, m.role === 'user' ? 'You' : 'Agent'), new Date(`${m.created_at.replace(' ', 'T')}Z`).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
-      m.role === 'user' ? el('button', { class: 'link-button', title: 'Stop sending this message to the agents', onclick: () => api('DELETE', `/api/tasks/${m.task_id}/messages/${m.id}`).catch(() => {}) }, 'Remove') : null));
+      m.role === 'user' ? el('button', { class: 'link-button', title: 'Stop sending this message to new sessions', onclick: () => api('DELETE', `/api/tasks/${m.task_id}/messages/${m.id}`).catch(() => {}) }, 'Remove') : null));
   }
   return node;
 }
@@ -177,14 +211,14 @@ function renderActions() {
   $('#step-actions').replaceChildren(...(draft ? draftActions() : current ? stepActions(can) : [
     el('span', { class: 'muted' }, `This task is in ${STEP_NAMES[task.step]}.`), el('span', { class: 'spacer' }),
     el('button', { class: 'button is-small', onclick: () => view(task.step) }, `Go to ${STEP_NAMES[task.step]}`)]));
-  $('#msg-input').placeholder = `${can.reply ? 'Answer the agent' : task.step === 'done' ? 'Why the task goes back'
-    : task.state === 'idle' ? 'Optional instructions for this run' : 'Feedback for the next run'}… type @ to pick a file`;
+  $('#msg-input').placeholder = `${task.step === 'done' ? 'Why the task goes back' : task.state === 'waiting' ? 'Answer the agent'
+    : can.reply ? 'Ask a question or request a change' : 'Optional instructions for this run'}… type @ to pick a file`;
   autoGrow($('#msg-input')); // it has no height while it is hidden
   $('#btn-send').classList.toggle('hidden', !can.reply && !can.run); // in Done, the text goes with Return
 }
 function stepActions(can) {
-  const button = (label, name, cls, go) => {
-    const b = el('button', { class: `button is-small ${cls}`, onclick: () => submit(b, go) }, icon(name), el('span', {}, label));
+  const button = (label, name, cls, go, title) => {
+    const b = el('button', { class: `button is-small ${cls}`, title, onclick: () => submit(b, go) }, icon(name), el('span', {}, label));
     return b;
   };
   const failed = task.state === 'done' && task.verdict === 'fail' && !task.stale;
@@ -193,7 +227,7 @@ function stepActions(can) {
     el('span', { class: 'spacer' }),
     can.run ? agentControl() : null,
     can.stop ? button('Stop', 'stop', 'is-danger is-outlined', () => stop(task)) : null,
-    can.run ? button(runLabel(task), 'play', can.next || can.reply || failed ? '' : 'is-link', (body) => run(task, body)) : null,
+    can.run ? button(runLabel(task), 'play', can.next || task.state === 'waiting' || failed ? '' : 'is-link', (body) => run(task, body), task.state === 'idle' ? 'Start the agent' : 'Starts a new session. The chat and the versions stay.') : null,
     moveControl('Move', can.moveTo, can.moveTo[0], 'next', !!can.next, (to) => () => next(task, to), button),
   ].filter(Boolean);
 }
@@ -242,7 +276,7 @@ async function submit(button, go) {
 }
 const hasMessage = () => !!(input.value.trim() || attachments.length);
 const showSend = () => { $('#btn-send').disabled = busy || !hasMessage(); };
-/** The send button and Ctrl/Cmd + Enter: answer when asked, otherwise run with the message */
+/** The send button and Ctrl/Cmd + Enter: continue the chat, or start the first run with the message */
 function sendMessage() {
   const { reply: canReply, run: canRun } = task.actions;
   if (hasMessage() && (canReply || canRun)) submit($('#btn-send'), (body) => (canReply ? reply(task, body) : run(task, body)));
@@ -260,7 +294,7 @@ export function onEvent(type, payload) {
     if (task.messages.some((m) => m.id === payload.id)) return;
     task.messages.push(payload);
     if (payload.step !== viewed) return;
-    if (payload.role === 'assistant') document.querySelectorAll('#log .streaming').forEach((n) => n.remove());
+    live = '';
     addMessage(payload);
   } else if (type === 'message_deleted') {
     task.messages = task.messages.filter((m) => m.id !== payload.id);
@@ -268,11 +302,9 @@ export function onEvent(type, payload) {
     showCounts();
   } else if (type === 'log_cleared') {
     task.messages = task.messages.filter((m) => m.step !== payload.step || m.role === 'user' || m.final);
-    if (payload.step === viewed) showMessages(task.messages.filter((m) => m.step === viewed));
+    if (payload.step === viewed && !isTyping()) showMessages(task.messages.filter((m) => m.step === viewed));
   } else if (type === 'delta' && payload.step === viewed) {
-    let node = $(`#log .streaming[data-key="${CSS.escape(payload.key)}"]`);
-    if (!node) { node = el('div', { class: 'md streaming', 'data-key': payload.key }); $('#log').append(node); }
-    node.innerHTML = md(payload.text);
+    live = payload.text;
     showCounts();
   }
   if (follow && !draft) body.scrollTop = body.scrollHeight;

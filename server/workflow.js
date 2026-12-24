@@ -14,6 +14,7 @@ export const documentName = (step) => `${step}.md`;
  * Allowed actions for a task in the column `step`. `row` is the state of that step (absent for Done).
  * The user may move a task to any column unless its agent is running: moveTo lists the later ones, returnTo the earlier ones.
  * next is the column to suggest: only a step that succeeded has one.
+ * reply continues the chat with the agent, so it needs an earlier run. run starts a new session.
  */
 export function actionsFor(step, row) {
   const actions = { run: false, reply: false, stop: false, next: null, moveTo: [], returnTo: [] };
@@ -22,7 +23,7 @@ export function actionsFor(step, row) {
   const free = { ...actions, moveTo: COLUMNS.slice(index + 1), returnTo: COLUMNS.slice(0, index) };
   if (step === 'done') return free;
   const passed = row.state === 'done' && !row.stale && (!hasVerdict(step) || row.verdict === 'pass');
-  return { ...free, run: true, reply: row.state === 'waiting', next: passed ? COLUMNS[index + 1] : null };
+  return { ...free, run: true, reply: row.state !== 'idle', next: passed ? COLUMNS[index + 1] : null };
 }
 
 // ---------- What an agent is told ----------
@@ -37,7 +38,7 @@ export const STEP_RULES = {
 - Write the plan so that a developer can carry it out without analysing the task again: exact files, functions, names and data.`,
   coding: `You are a senior software developer. Make the change that the task asks for.
 - When there is a plan.md, use it as your guide, not as a script. Check it against the code, choose a better way where the code calls for one, and report the difference.
-- When there is no plan.md, analyse the task and the related code yourself, decide on a short approach, then carry it out. Do not stop only because there is no plan.
+- When there is no plan.md, analyse the task and the related code yourself, write the plan in the way missing_plan describes, then carry it out. Do not stop only because there is no plan.
 - Decide technical details yourself. Ask only when the answer would change the behavior or the scope.
 - Read the existing code and conventions before editing, and follow them.
 - Keep changes focused on the task. Do not change public APIs, schemas or business rules beyond what the task or the plan asks for without asking.
@@ -69,13 +70,18 @@ const MARKERS = {
 export const section = (tag, ...lines) => `<${tag}>\n${lines.filter(Boolean).join('\n')}\n</${tag.split(' ')[0]}>`;
 const documentSection = (step, content) => section(`document name="${documentName(step)}"`, content);
 const attached = (files) => section('attached_files', 'Read them directly from these paths:', ...files.map((f) => `- ${f}`));
-/** How to finish: the document of the step, then the result line */
-const ending = (step) => [
-  `When the step is complete, your final message is saved as ${documentName(step)}. The other steps see only that document, so it must be complete, in Markdown, with nothing before it. Keep it short: do not repeat the earlier documents or paste code that can be read in the files. Use these headings, translating only the text under them:`,
-  OUTLINES[step].map((line) => `## ${line}`).join('\n'),
+const outline = (step) => OUTLINES[step].map((line) => `## ${line}`).join('\n');
+/** Coding without a plan.md writes it first. takePlan() reads it. */
+const missingPlan = () => section('missing_plan', 'This task has no plan.md. Before you change any file, analyse the task and the related code, then send the complete plan as a message of its own, between a line <document name="plan.md"> and a line </document>. It is saved as the document of the Plan step. Then carry it out without waiting for approval. If the user only asks a question, answer it without a plan.',
+  'Use these headings, translating only the text under them:', outline('plan'));
+/** How to finish: a note and the document of the step, then the result line. In a chat, an answer without a document is enough. */
+const ending = (step, isReply) => [
+  isReply && `This is a chat with the user. If the message only asks for information and changes neither the work nor ${documentName(step)}, just answer it, without a document, and end with RESULT: ANSWER. If it changes the work or the document, do it and give the complete new ${documentName(step)}, not only the changed part. After changing any file, always give the document.`,
+  `When the step is complete, end with one final message: one to three sentences for the user about what you did, then the complete ${documentName(step)} between a line <document> and a line </document>, then the result line. The other steps see only that document, so it must be complete, in Markdown. Keep it short: do not repeat the earlier documents or paste code that can be read in the files. Use these headings, translating only the text under them:`,
+  outline(step),
   'If you need an answer from the user, write only your questions instead.',
-  `The last line of your final message must be exactly one of the lines below, with nothing after it. ${MARKERS[hasVerdict(step) ? 'verdict' : 'plain']}`,
-].join('\n\n');
+  `The last line of your final message must be exactly one of the lines below, with nothing after it. ${MARKERS[hasVerdict(step) ? 'verdict' : 'plain']}${isReply ? '\nRESULT: ANSWER' : ''}`,
+].filter(Boolean).join('\n\n');
 
 /**
  * Prompt of a new session.
@@ -83,9 +89,10 @@ const ending = (step) => [
  * skipped, outdated: earlier steps without a document, and those whose document is older than the work before it;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
  * project: with its own prompt and rules, and the prompt, rules and skills of each step, where built_in_skills says whether to send the built-in ones;
- * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
+ * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when a chat continues without its session, and isReply is set;
+ * needsPlan: Coding has to write plan.md first.
  */
-export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log }) {
+export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log, isReply, needsPlan }) {
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task. Where the rules, prompts, knowledge and skills below disagree, the section that comes first wins. user_input wins over all of them.'),
@@ -105,18 +112,29 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, sk
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
     isRerun && section('previous_run', 'This step ran before. An earlier run may have left changes in the files, so check their current state and continue from there.', previous && `The last complete ${documentName(step)}:\n${previous}`),
     log.length && section('conversation', 'The conversation of this step so far:', log.map((m) => `[${m.role}] ${m.content}`).join('\n\n')),
-    inputs.length && section('user_input', 'Later messages win over earlier ones.',
+    inputs.length && section('user_input', 'Later messages win over earlier ones. A question the agent has already answered asks for nothing now.',
       inputs.map((m) => `[${STEP_NAMES[m.step]}]${m.reply_to ? ` Question from the agent:\n${m.reply_to}\nAnswer:` : ''} ${m.content}`).join('\n\n')),
     files.length && attached(files),
-    section('request', `Do the ${STEP_NAMES[step]} step now.`, ending(step)),
+    needsPlan && missingPlan(),
+    section('request', isReply ? 'Respond to the last message in user_input.' : `Do the ${STEP_NAMES[step]} step now.`, ending(step, isReply)),
   ].filter(Boolean).join('\n\n');
 }
-/** Prompt for an answer inside the same session */
-export const buildReply = (step, content, files) => [content, files.length && attached(files), ending(step)].filter(Boolean).join('\n\n');
+/**
+ * Prompt for a message inside the same session: only what the session does not know yet.
+ * messages: [{ step, content }], also those of earlier steps; documents: [{ step, result }] with a newer version; returned: { step, result } when the task was sent back.
+ */
+export const buildReply = (step, { messages, documents, returned, files, needsPlan }) => [
+  ...messages.map((m) => (m.step === step ? m.content : `[${STEP_NAMES[m.step]}] ${m.content}`)),
+  returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
+  documents.length && section('updated_documents', 'These replace the versions you know:', ...documents.map((d) => documentSection(d.step, d.result))),
+  files.length && attached(files),
+  needsPlan && missingPlan(),
+  ending(step, true),
+].filter(Boolean).join('\n\n');
 
 // ---------- How a run ended ----------
 // Agents often wrap the marker in Markdown (**RESULT: PASS**) or copy its explanation in parentheses
-const MARKER = /^[\s*_`#>-]*RESULT[\s*_`]*:[\s*_`]*(DONE|PASS|FAIL|NEEDS_INPUT)[\s*_`.]*(\([^)]*\)[\s*_`.]*)?$/i;
+const MARKER = /^[\s*_`#>-]*RESULT[\s*_`]*:[\s*_`]*(DONE|PASS|FAIL|NEEDS_INPUT|ANSWER)[\s*_`.]*(\([^)]*\)[\s*_`.]*)?$/i;
 const UNCLEAR = /^[\s*_`#>-]*RESULT[\s*_`]*:/;
 
 /**
@@ -125,7 +143,7 @@ const UNCLEAR = /^[\s*_`#>-]*RESULT[\s*_`]*:/;
  */
 function splitMarker(text = '') {
   const lines = text.trimEnd().split('\n');
-  const filled = lines.map((_, i) => i).filter((i) => lines[i].trim() && !/^\s*```\w*\s*$/.test(lines[i]));
+  const filled = lines.map((_, i) => i).filter((i) => lines[i].trim() && !/^\s*(```\w*|<\/document>)\s*$/.test(lines[i]));
   for (const i of filled.slice(-5).reverse()) {
     const marker = lines[i].match(MARKER)?.[1].toUpperCase();
     if (!marker && !UNCLEAR.test(lines[i])) continue;
@@ -137,36 +155,84 @@ function splitMarker(text = '') {
   }
   return { marker: null, body: text.trim() };
 }
-export const stripMarker = (text) => splitMarker(text).body;
+const stripMarker = (text) => splitMarker(text).body;
+/** What the user sees of a message */
+export const visibleText = (text) => stripMarker(text).replace(/^[ \t]*<\/?document(?: name="[^"]*")?>[ \t]*$/gm, '').trim();
 
+const lineOf = (tag) => new RegExp(`^[ \\t]*${tag}[ \\t]*$`, 'gm');
+const CLOSE = '</document>';
+/** Take the plan.md that Coding wrote out of a message: { plan, rest }. plan is null when there is none. */
+export function takePlan(text = '') {
+  const none = { plan: null, rest: text };
+  const [open] = text.matchAll(lineOf('<document name="plan\\.md">'));
+  if (!open) return none;
+  const start = open.index + open[0].length;
+  // The plan itself may contain the tags, so it ends at the last one before coding.md
+  const next = [...text.matchAll(lineOf('<document(?: name="coding\\.md")?>'))].find((m) => m.index >= start)?.index ?? Infinity;
+  const ends = [...text.matchAll(lineOf(CLOSE))].filter((m) => m.index >= start);
+  const close = ends.findLast((m) => m.index < next) ?? ends.at(-1);
+  const plan = close && text.slice(start, close.index).trim();
+  if (!plan) return none;
+  return { plan, rest: `${text.slice(0, open.index)}${text.slice(close.index + close[0].length)}`.trim() };
+}
+/** Separate the document of a step from the note to the user: { document, message }. document is '' without tags. */
+function splitDocument(step, text) {
+  const [open] = text.matchAll(lineOf(`<document(?: name="${step}\\.md")?>`));
+  if (!open) return { document: '', message: text };
+  const start = open.index + open[0].length;
+  const close = [...text.matchAll(lineOf(CLOSE))].findLast((m) => m.index >= start);
+  const after = close ? text.slice(close.index + close[0].length) : '';
+  return { document: text.slice(start, close?.index).trim(), message: [text.slice(0, open.index).trim(), after.trim()].filter(Boolean).join('\n\n') };
+}
+/**
+ * Find the document of a run: in tags in the last message, as the whole last message with all its headings, or in tags in an earlier one.
+ * Anything else is a document only in a first run, so a chat never replaces the document with a remark or a summary.
+ */
+function findDocument(step, body, earlier, isReply) {
+  const last = splitDocument(step, body);
+  if (last.document) return last;
+  if ((body.match(/^## /gm) ?? []).length >= OUTLINES[step].length) return { document: body, message: '' };
+  const before = earlier.map((text) => splitDocument(step, stripMarker(text)).document).findLast(Boolean);
+  if (before) return { document: before, message: body };
+  return isReply ? { document: '', message: body } : { document: body, message: '' };
+}
 /** A final reply ending in a question means the agent needs input */
 const looksLikeQuestion = (text) => /\?\s*(\*\*|`|\))?\s*$/m.test(text.split('\n').filter(Boolean).slice(-3).join('\n'));
 
 /**
- * Decide how a run ended: { state, verdict, result, note }.
- * texts: the agent's messages in order; denials: refused tool calls; asked: a tool asked the user something.
+ * Decide how a run ended: { state, verdict, result, message, note }.
+ * result is the document and message the note of the agent beside it. The state "answer" means that the step stays as it was.
+ * texts: the agent's messages in order; denials: refused tool calls; asked: a tool asked the user something;
+ * isReply: the run was a message in the chat; hasDocument: the step has a document from before.
  */
-export function decideOutcome({ step, stopped, cliError, texts, denials, asked }) {
-  const end = (state, note = '', verdict = null, result = null) => ({ state, verdict, result, note });
+export function decideOutcome({ step, stopped, cliError, texts, denials, asked, isReply = false, hasDocument = true }) {
+  const end = (state, note = '', { verdict = null, result = null, message = '' } = {}) => ({ state, verdict, result, message, note });
   if (stopped) return end('stopped', 'Agent stopped.');
-  const { marker, body } = splitMarker(texts.at(-1));
-  const result = body || stripMarker(texts.at(-2)); // the marker may come alone in its own message
+  const own = step === 'coding' ? texts.map((text) => takePlan(text).rest) : texts; // without the plan.md that Coding wrote
+  const { marker, body: lastBody } = splitMarker(own.at(-1));
+  const body = lastBody || stripMarker(own.at(-2)); // the marker may come alone in its own message
   const denied = denials.length
     ? `Permission denied: ${denials.join('; ')}.\nA reply does not grant permission. Turn on "Auto-approve permissions" for the AI agent of this step. If it is on already, a policy on this computer limits it: allow the exact command in the extra arguments of the agent, e.g. --allowedTools "Bash(npm test *)", unless the policy forbids it. Then run the step again.`
     : '';
+  const notes = (...list) => list.filter(Boolean).join('\n');
 
-  if (cliError) return end('error', [cliError, denied].filter(Boolean).join('\n'));
-  if (marker === 'UNCLEAR') return end('error', 'The result line of the agent is unclear');
+  if (cliError) return end('error', notes(cliError, denied));
+  if (marker === 'UNCLEAR' || (marker === 'ANSWER' && !isReply)) return end('error', 'The result line of the agent is unclear');
   if (marker === 'NEEDS_INPUT') return end('waiting', denied);
-  if (hasVerdict(step)) {
-    if (marker === 'PASS' || marker === 'FAIL') {
-      return result ? end('done', denied, marker.toLowerCase(), result) : end('error', 'The agent gave a verdict without a report');
-    }
-  } else if (marker === 'FAIL') return end('error', 'The agent reported that it could not finish');
-  else if (marker && result) return end('done', denied, null, result);
+  if (marker === 'FAIL' && !hasVerdict(step)) return end('error', 'The agent reported that it could not finish');
+  if (marker === 'ANSWER') return body ? end('answer', denied, { message: body }) : end('error', 'The agent ended without a reply');
+
+  const { document: result, message } = findDocument(step, body, own.slice(0, -1), isReply);
+  if (marker && (!hasVerdict(step) || marker !== 'DONE')) {
+    if (result) return end('done', denied, { verdict: hasVerdict(step) ? marker.toLowerCase() : null, result, message });
+    if (isReply && body) return end('answer', notes(`The agent gave no ${hasDocument ? 'new ' : ''}${documentName(step)}${hasDocument ? ', so the last version stays' : ''}.`, denied), { message });
+    if (hasVerdict(step)) return end('error', 'The agent gave a verdict without a report');
+  }
 
   if (denied || asked) return end('waiting', denied);
-  if (!result) return end('error', 'The agent ended without a reply');
-  if (looksLikeQuestion(result)) return end('waiting');
-  return hasVerdict(step) ? end('error', 'The agent did not give a verdict') : end('done', '', null, result);
+  if (!body) return end('error', 'The agent ended without a reply');
+  const tagged = !!splitDocument(step, body).document;
+  if (isReply && !tagged) return end('answer', '', { message: body });
+  if (!tagged && looksLikeQuestion(body)) return end('waiting');
+  return hasVerdict(step) ? end('error', 'The agent did not give a verdict') : end('done', '', { result, message });
 }

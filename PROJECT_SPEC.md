@@ -65,7 +65,7 @@ server/
   db.js            Kết nối, schema, dữ liệu ban đầu, httpError(status, message)
   settings.js      AI agent, project, danh sách model
   knowledge.js     Kiến thức dự án: chạy agent đọc dự án, lưu bản nháp và bản đã áp dụng
-  tasks.js         Task: tạo, chuyển bước, chạy, trả lời, dừng, tài liệu của bước
+  tasks.js         Task: tạo, chuyển bước, chạy, chat, dừng, các version tài liệu của bước
   workflow.js      Hàm thuần: hành động được phép, rule của bước, prompt, cách lượt chạy kết thúc
   skills/          Skill có sẵn, mỗi bước một file Markdown
   runner.js        Chạy CLI và đọc stream JSON
@@ -75,11 +75,12 @@ public/
   js/ui.js             Icon, DOM helper, api(), dialog, Markdown tối giản
   js/store.js          Dữ liệu phía trình duyệt, nhãn trạng thái và lệnh gọi hành động
   js/board.js          Năm cột, thẻ, kéo thả, tạo task
-  js/task.js           Dialog chi tiết task: tài liệu, sửa plan, hội thoại, ô nhập
+  js/task.js           Dialog chi tiết task: khung chat, các version tài liệu, sửa plan, ô nhập
   js/projects.js       Danh sách và form project, form của bước, bộ chọn thư mục
   js/research.js       Hộp thoại Research của project
   js/settings.js       Trình sửa AI agent
-test/skills.test.js    Skill có sẵn, thứ tự prompt, công tắc của từng bước
+test/                  Test: chuyển dữ liệu cũ, luật và prompt, chạy bước và chat
+test-support/          CLI giả và thư mục tạm cho test. Nằm ngoài test/, vì node --test chạy mọi file trong test/
 data/                  kanban.db, uploads/ (không commit)
 ```
 
@@ -271,9 +272,9 @@ Task có tiêu đề, mô tả, cột hiện tại (`step`) và thứ tự (`pos
 | `idle` | ✓ | | | ✓ | ✓ |
 | `running` | | | ✓ | | |
 | `waiting` | ✓ | ✓ | | ✓ | ✓ |
-| `done`, đạt | ✓ | | | ✓ (gợi ý bước kế tiếp) | ✓ |
-| `done`, `fail` hoặc `stale` | ✓ | | | ✓ | ✓ |
-| `error`, `stopped` | ✓ | | | ✓ | ✓ |
+| `done`, đạt | ✓ | ✓ | | ✓ (gợi ý bước kế tiếp) | ✓ |
+| `done`, `fail` hoặc `stale` | ✓ | ✓ | | ✓ | ✓ |
+| `error`, `stopped` | ✓ | ✓ | | ✓ | ✓ |
 | Cột Done | | | | | ✓ |
 
 Người dùng chuyển task tự do, trừ khi agent đang chạy: Move chọn được mọi cột phía sau (kể cả Done), Return chọn được mọi bước đứng trước. `next` là bước kế tiếp mà giao diện gợi ý, chỉ có khi bước đã đạt. Khi chạy, agent được báo bước nào phía trước bị bỏ qua hoặc đã cũ (thẻ `earlier_steps`).
@@ -285,6 +286,7 @@ Client gửi kèm `step` mà người dùng đang nhìn. Nếu task đã sang b�
 - **Move:** đưa task xuống cuối cột đã chọn, hoặc tới vị trí thả thẻ. Không đổi trạng thái và kết quả của bước nào.
 - **Return:** đưa task về bước đã chọn, kèm lời nhắn nếu có. Nếu bước đang rời khỏi đã từng chạy (khác `idle`) hoặc là cột Done, bước đích thành `stale = 1`. `return_from` ghi bước gửi trả để chuyển báo cáo của nó cho agent, trừ khi báo cáo đó đã cũ hoặc task quay về từ Done.
 - **Chạy xong (`done`):** ghi `result` và `verdict`, đặt `stale = 0`, xóa `return_from`. Mọi bước phía sau đã có kết quả thành `stale = 1`.
+- **Lượt chat chỉ trả lời (`answer`):** `state`, `verdict` và `stale` giữ như trước lượt chat. Nếu các lượt chat trước đó bị lỗi, bị dừng hoặc agent hỏi lại, bước trở về trạng thái có trước chúng (`chat_state`). Riêng Coding và Test bị lỗi hoặc bị dừng thì không, vì file có thể đã đổi dở dang.
 - **Kết thúc khác:** chỉ đổi `state`. Kết quả hoàn chỉnh gần nhất vẫn đọc được.
 
 ### Tài liệu của bước
@@ -296,19 +298,24 @@ Client gửi kèm `step` mà người dùng đang nhìn. Nếu task đã sang b�
 | Review | `review.md` | Các vấn đề và những gì đã kiểm tra |
 | Test | `test.md` | Đã test gì, lỗi và cách tái hiện, phần chưa test được |
 
-Tài liệu là tin nhắn cuối của agent, bỏ dòng `RESULT`, và chỉ được lưu khi bước chạy thành công. Chạy lại thì thay bản cũ, không giữ lịch sử. Tải về được cả bốn; không ghi vào thư mục project.
+Agent đặt tài liệu trong thẻ `<document>` ở tin nhắn cuối; phần ngoài thẻ là lời nhắn hiện trong chat. Lượt Run không có thẻ thì cả tin nhắn là tài liệu. Tài liệu chỉ được lưu khi bước chạy thành công, và không ghi vào thư mục project.
+
+**Version.** Mỗi lần nội dung hoặc verdict thay đổi thì thêm một dòng vào bảng `documents`, đánh số từ 1 cho từng bước của từng task. `messages.document_id` trỏ tới version mà tin nhắn mang lại. `task_steps.result` luôn là bản sao của version mới nhất, và các bước sau chỉ nhận bản này. Version cũ chỉ để xem và tải. Database cũ chưa có bảng này thì tài liệu hiện có thành v1.
+
+**Coding khi chưa có plan.** Prompt có thêm thẻ `missing_plan`: agent của Coding gửi plan đầy đủ trong thẻ `<document name="plan.md">` trước khi sửa file, rồi code tiếp trong cùng lượt. Server lưu plan ngay khi nhận được, nên dừng hoặc lỗi sau đó vẫn còn. Bước Plan thành `done`; Coding không bị `stale`. Đã có `plan.md`, kể cả bản cũ, thì không thay. Agent không viết plan thì Coding vẫn hoàn thành kèm ghi chú.
 
 Chỉ `plan.md` sửa được bằng tay. Khi lưu:
 
 - Plan thành `done` và hết `stale`, nên task đi tiếp được mà không phải chạy lại Plan.
-- Mọi bước phía sau đã có kết quả thành `stale = 1`. `session_id` của task bị xóa, vì phiên cũ chỉ biết plan cũ.
-- Từ chối (409) khi agent đang chạy, khi task ở cột Done, hoặc khi `run_count` gửi kèm khác hiện tại, để không ghi đè plan mới hơn.
+- Thêm một version có `author = 'user'` và một tin `Edited plan.md`. Phiên cũ được giữ; lượt chat kế tiếp gửi kèm bản đã sửa.
+- Mọi bước phía sau đã có kết quả thành `stale = 1`.
+- Từ chối (409) khi agent đang chạy, khi task ở cột Done, hoặc khi `version` gửi kèm khác bản mới nhất, để không ghi đè plan mới hơn.
 
 ### Tin nhắn
 
-`role`: `user`, `assistant`, `tool`, `system`, `error`. Tin nhắn `user` được giữ khi chạy lại và gửi tới các lượt sau. Tin nhắn `assistant` cuối cùng của mỗi lượt (câu hỏi hoặc kết quả) có `final = 1` và cũng được giữ để đọc lại; lượt bị dừng thì không có. Riêng tin chứa tài liệu cũ được thay bằng một dòng ngắn. Các loại khác bị xóa khi bước chạy lại. Người dùng xóa được tin nhắn của mình khi agent không chạy.
+`role`: `user`, `assistant`, `tool`, `system`, `error`. Tin nhắn `user` được giữ khi chạy lại và gửi tới các phiên mới. Bước sau không nhận tin của bước trước cũ hơn version mới nhất của bước đó, vì version ấy đã bao gồm chúng; file đính kèm vẫn được gửi. Tin nhắn `assistant` cuối cùng của mỗi lượt có `final = 1` và cũng được giữ; lượt bị dừng thì không có. Tin có tài liệu cũng có `final = 1`. Các loại khác bị xóa khi bước chạy lại. Người dùng xóa được tin nhắn của mình khi agent không chạy.
 
-`reply_to` lưu câu hỏi mà tin nhắn trả lời, để lượt chạy sau vẫn hiểu câu trả lời.
+`reply_to` lưu câu hỏi mà tin nhắn trả lời khi bước đang `waiting`, để lượt chạy sau vẫn hiểu câu trả lời.
 
 ## 8. Chạy một bước
 
@@ -323,9 +330,11 @@ Chỉ `plan.md` sửa được bằng tay. Khi lưu:
 
 ### Run và Reply
 
-- **Run** luôn mở phiên mới và đặt `session_id = NULL`.
-- **Reply** tiếp tục phiên cũ nếu có `session_id` và bước vẫn dùng đúng agent đó. Khi ấy prompt chỉ gồm câu trả lời, file đính kèm và quy ước dòng kết thúc.
-- Nếu không tiếp tục được phiên, Reply mở phiên mới và gửi kèm toàn bộ hội thoại của bước.
+- **Run** luôn mở phiên mới và đặt `session_id = NULL`. Chat và các version được giữ.
+- **Reply** là một tin nhắn trong khung chat, dùng được khi bước đã từng chạy và không đang chạy. Nó tiếp tục phiên cũ nếu có `session_id` và bước vẫn dùng đúng agent đó.
+- Phiên cũ chỉ nhận những gì nó chưa biết: tin nhắn của bước này có id lớn hơn `seen_message_id`, và tin của bước trước mới hơn cả version mới nhất của bước đó; version mới của bước này và các bước trước có id lớn hơn `seen_document_id` (thẻ `updated_documents`); báo cáo của bước đã trả task về (`returned_work`), gửi một lần cho mỗi lần Return nhờ `return_sent`. Các cột này được cập nhật khi lượt kết thúc bằng `done`, `waiting` hoặc `answer`. Lượt bị lỗi hoặc bị dừng thì không, để lượt sau gửi lại.
+- Không tiếp tục được phiên thì Reply mở phiên mới và gửi kèm toàn bộ hội thoại của bước.
+- CLI báo phiên không còn (`sessionLost`) thì server tự chạy lại một lần bằng phiên mới. Antigravity không báo rõ: khi lượt tiếp tục phiên lỗi mà chưa có chữ nào, `session_id` bị xóa và tin nhắn kế tiếp mở phiên mới.
 
 ### Thành phần của prompt
 
@@ -350,7 +359,8 @@ Mỗi phần nằm trong một thẻ. Phần không có dữ liệu thì bỏ. M
 | 15 | `conversation` | Hội thoại, khi không tiếp tục được phiên |
 | 16 | `user_input` | Lời người dùng từ các bước tới hiện tại. Thắng mọi phần trên |
 | 17 | `attached_files` | Đường dẫn file đính kèm |
-| 18 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
+| 18 | `missing_plan` | Chỉ ở Coding khi chưa có `plan.md`: cách viết plan |
+| 19 | `request` | Yêu cầu làm bước, các mục của tài liệu và quy ước dòng cuối |
 
 ### Quy ước dòng cuối
 
@@ -358,6 +368,7 @@ Agent phải kết thúc bằng đúng một dòng:
 
 - Plan, Coding: `RESULT: DONE` hoặc `RESULT: NEEDS_INPUT`
 - Review, Test: `RESULT: PASS`, `RESULT: FAIL` hoặc `RESULT: NEEDS_INPUT`
+- Trong lượt chat, thêm `RESULT: ANSWER` khi chỉ trả lời và không đổi gì
 
 ### Quyết định kết quả
 
@@ -367,15 +378,20 @@ Agent phải kết thúc bằng đúng một dòng:
 | --- | --- |
 | Người dùng dừng | `stopped` |
 | CLI báo lỗi | `error` |
-| Dòng kết quả không rõ, hoặc `PASS` không nằm ở dòng cuối | `error` |
+| Dòng kết quả không rõ, `PASS` không nằm ở dòng cuối, hoặc `ANSWER` trong lượt Run | `error` |
 | `NEEDS_INPUT` | `waiting` |
-| Review/Test có `PASS` hoặc `FAIL` | `done` kèm verdict; thiếu báo cáo thì `error` |
 | Plan/Coding có `FAIL` | `error` |
-| Plan/Coding có marker khác và có nội dung | `done` |
+| Lượt chat có `ANSWER` | `answer` |
+| Có marker hoàn thành và có tài liệu | `done`, kèm verdict ở Review/Test |
+| Lượt chat có marker hoàn thành nhưng không có tài liệu | `answer`, kèm ghi chú rằng version cũ được giữ |
+| Review/Test có verdict nhưng không có báo cáo | `error` |
 | Không có marker, có lệnh bị từ chối hoặc tool đã hỏi | `waiting` |
 | Không có nội dung | `error` |
+| Lượt chat không có thẻ `<document>` | `answer` |
 | Kết thúc bằng câu hỏi | `waiting` |
 | Còn lại | Review/Test: `error`. Plan/Coding: `done` |
+
+Thẻ có thể ghi tên tài liệu của bước, ví dụ `<document name="plan.md">`. Tin cuối không có thẻ thì dùng thẻ ở tin trước đó trong cùng lượt. Trong lượt chat, một tin không có thẻ chỉ được coi là tài liệu khi có đủ số mục `## ` của bước, nên một câu ngắn hay phần tóm tắt không thay được tài liệu đầy đủ.
 
 `PASS` được đọc chặt hơn các marker khác, vì đọc nhầm sẽ cho công việc chưa đạt đi tiếp.
 
@@ -412,7 +428,7 @@ Mỗi dòng stdout là một JSON. Dòng không đọc được giữ lại đ�
 | Có `session_id` | Lưu id phiên |
 | `type: "assistant"`, phần tử `text` trong `message.content` | Thêm tin nhắn |
 | `type: "assistant"`, phần tử `tool_use` | Ghi `tên: gợi ý` vào log. `AskUserQuestion` tính là đã hỏi |
-| `type: "result"` | Kết thúc. Lỗi khi `is_error` hoặc `subtype` bắt đầu bằng `error`. Đọc `permission_denials` |
+| `type: "result"` | Kết thúc. Lỗi khi `is_error` hoặc `subtype` bắt đầu bằng `error`. Đọc `permission_denials`. `startup_failure_reason: "resume_target_not_found"` là phiên không còn |
 
 **Antigravity**
 
@@ -434,7 +450,7 @@ Sau khi chiếm được cổng, server chuyển mọi bước `running` thành 
 
 ### Mở rộng: chế độ tự động
 
-`tasks.events` phát `finished { taskId, step, state, verdict, runCount }` sau mỗi lượt. Chế độ tự động chỉ cần nghe sự kiện này và gọi `nextStep`, `returnStep`, `runStep`. Các hàm này áp dụng cùng luật với nút bấm. Dùng `runCount` để giới hạn vòng lặp Coding ↔ Review. Bản hiện tại chưa có chế độ này.
+`tasks.events` phát `finished { taskId, step, state, verdict, runCount, answered }` sau mỗi lượt. `answered` là true khi agent chỉ trả lời. Chế độ tự động chỉ cần nghe sự kiện này và gọi `nextStep`, `returnStep`, `runStep`. Các hàm này áp dụng cùng luật với nút bấm. Dùng `runCount` để giới hạn vòng lặp Coding ↔ Review. Bản hiện tại chưa có chế độ này.
 
 ## 9. REST API và WebSocket
 
@@ -460,8 +476,8 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `POST /api/tasks` | `{ project_id, title, description }` |
 | `GET/PUT/DELETE /api/tasks/:id` | `PUT` nhận `title`, `description`, `position` |
 | `PUT /api/tasks/:id/agent` | `{ step, agent_id }`. `null` = theo project |
-| `GET /api/tasks/:id/documents/:name` | Tải `plan.md`, `coding.md`, `review.md` hoặc `test.md` |
-| `PUT /api/tasks/:id/documents/plan.md` | `{ content, run_count }`. Sửa plan |
+| `GET /api/tasks/:id/documents/:name?version=` | Tải `plan.md`, `coding.md`, `review.md` hoặc `test.md`. Thiếu `version` thì lấy bản mới nhất |
+| `PUT /api/tasks/:id/documents/plan.md` | `{ content, version }`. Sửa plan, thêm một version |
 | `POST /api/tasks/:id/run` | `{ step, content?, attachments? }` |
 | `POST /api/tasks/:id/reply` | `{ step, content, attachments? }` |
 | `POST /api/tasks/:id/next` | `{ step, to?, position? }`. Thiếu `to` thì sang bước kế tiếp, chỉ khi bước đã đạt |
@@ -495,11 +511,11 @@ Task trong danh sách có dạng:
   "id": 7, "project_id": 1, "title": "Add login", "description": "",
   "step": "review", "position": 1,
   "state": "done", "verdict": "fail", "stale": 0, "agent_id": null,
-  "actions": { "run": true, "reply": false, "stop": false, "next": null, "returnTo": ["plan", "coding"] }
+  "actions": { "run": true, "reply": true, "stop": false, "next": null, "returnTo": ["plan", "coding"] }
 }
 ```
 
-`GET /api/tasks/:id` thêm `steps` (bốn bước kèm `result`, `run_count`, `agent_id`, `agent_name`) và `messages`. `agent_id` là agent riêng của task; `agent_name` là agent của lượt chạy gần nhất.
+`GET /api/tasks/:id` thêm `steps` (bốn bước kèm `result`, `run_count`, `agent_id`, `agent_name`), `documents` (mọi version: `id`, `step`, `version`, `content`, `verdict`, `author`, `created_at`) và `messages`. `agent_id` là agent riêng của task; `agent_name` là agent của lượt chạy gần nhất.
 
 ### WebSocket `/ws`
 
@@ -540,10 +556,11 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 - Tiêu đề và mô tả sửa tại chỗ, lưu khi rời ô.
 - Bốn tab bước có icon trạng thái. Tab của bước khác chỉ để xem, kèm nút quay về bước hiện tại.
-- Trạng thái, tên agent, số lần chạy; tài liệu của bước; phần **Conversation** luôn hiện, chỉ gồm tin của người dùng, câu hỏi và kết quả của agent (`final = 1`), và lỗi hoặc cảnh báo. Suy nghĩ giữa chừng và lệnh gọi tool nằm trong **Log**, mặc định đóng; khi đang chạy, dòng Log đóng vẫn hiện việc agent đang làm. Tin chứa tài liệu của bước chỉ hiện `Wrote <bước>.md`, vì tài liệu đã hiện phía trên.
-- Tài liệu có nút tải về. `plan.md` có nút Edit khi agent không chạy và task chưa Done. Bản nháp không bị mất khi có cập nhật trực tiếp; rời đi khi còn thay đổi thì hỏi lại.
+- Trạng thái, tên agent, số lần chạy, và nút `Latest: <bước>.md v<n>` để cuộn tới bản mới nhất.
+- Khung chat theo thời gian: người dùng bên phải, agent bên trái, lỗi và cảnh báo đúng vị trí. Khi agent chạy, cuối khung chat có bong bóng cho biết agent đang làm gì. Suy nghĩ giữa chừng và lệnh gọi tool nằm trong **Log**, mặc định đóng.
+- Mỗi version tài liệu là một thẻ ở cuối tin nhắn mang lại nó. Bản mới nhất mở sẵn, bản cũ thu gọn; bản nào cũng tải được. Bản mới nhất của `plan.md` có nút Edit khi agent không chạy và task chưa Done. Bản nháp không bị mất khi có cập nhật trực tiếp; rời đi khi còn thay đổi thì hỏi lại.
 - Ô chọn agent cạnh nút Run, mặc định là `<tên> (project)`. Đổi là lưu ngay cho bước hiện tại của task.
-- Ô nhập có nút gửi (chỉ có icon) và `Ctrl/⌘ + Enter`: trả lời khi agent đang hỏi, nếu không thì chạy bước kèm nội dung. Nút tắt khi chưa có nội dung, và ẩn ở Done. Nội dung cũng gửi kèm khi bấm Run hoặc Return. Chỉ xóa ô nhập khi gửi thành công.
+- Ô nhập có nút gửi (chỉ có icon) và `Ctrl/⌘ + Enter`: chat tiếp khi bước đã từng chạy, nếu không thì chạy bước kèm nội dung. Nút tắt khi chưa có nội dung, và ẩn ở Done. Nội dung cũng gửi kèm khi bấm Run hoặc Return. Chỉ xóa ô nhập khi gửi thành công.
 - Đính kèm bằng nút, kéo thả hoặc dán. Gõ `@` để gợi ý file.
 - Return mặc định về Coding nếu được, có ô chọn khi có nhiều bước.
 
@@ -624,13 +641,17 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 **Tài liệu**
 
 - [ ] Plan chạy xong thì task có `plan.md`; tải về được.
+- [ ] Chạy Coding khi chưa có plan: `plan.md` v1 xuất hiện ở bước Plan trước khi Coding kết thúc.
 - [ ] Sửa `plan.md` rồi chạy Coding: prompt chứa bản đã sửa. Review và Test nhận `plan.md` và `coding.md`.
 - [ ] Sửa plan sau khi đã Coding làm các kết quả phía sau thành Outdated.
 
 **Chạy agent**
 
 - [ ] Đổi agent trên task chỉ ảnh hưởng bước đó của task đó.
-- [ ] Chữ và lệnh gọi tool hiện trực tiếp trong Log. Khi lượt chạy kết thúc, câu hỏi hoặc kết quả chuyển sang Conversation.
+- [ ] Khi agent chạy, khung chat cho biết agent đang làm gì, và Log ghi từng lệnh gọi tool. Khi lượt chạy kết thúc, câu trả lời nằm trong khung chat.
+- [ ] Hỏi một câu ở bước đã xong: có câu trả lời, không có version mới, trạng thái giữ nguyên.
+- [ ] Yêu cầu sửa: có version mới ở cuối câu trả lời, bản cũ vẫn xem và tải được.
+- [ ] Phiên của Claude không còn thì tin nhắn vẫn được trả lời trong phiên mới.
 - [ ] Stop kết thúc cả tiến trình con.
 - [ ] `**RESULT: PASS**` được nhận. `RESULT: PASS` có chữ ở dòng sau thì là lỗi.
 - [ ] Reply tiếp tục đúng phiên. Đổi agent rồi Reply thì mở phiên mới kèm hội thoại.
@@ -647,7 +668,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ còn `skills` thì bỏ cột đó. Bảng `projects` cũ chưa có `rules`, bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ còn `skills` thì bỏ cột đó. Bảng `projects` cũ chưa có `rules`, bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final`, `document_id`, bảng `task_steps` cũ chưa có `seen_document_id`, `seen_message_id`, `return_sent`, `chat_state` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS agents (
@@ -712,7 +733,22 @@ CREATE TABLE IF NOT EXISTS task_steps (
   session_agent_id INTEGER,
   agent_name TEXT,
   agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL,  -- NULL: use the agent of the project
+  seen_document_id INTEGER NOT NULL DEFAULT 0,  -- the session knows the documents and messages up to these
+  seen_message_id INTEGER NOT NULL DEFAULT 0,
+  return_sent INTEGER NOT NULL DEFAULT 0,  -- 1: the session has received the report of return_from
+  chat_state TEXT,  -- the state from before a chat that was interrupted. An answer brings it back.
   PRIMARY KEY (task_id, step)
+);
+CREATE TABLE IF NOT EXISTS documents (  -- every version of the documents; the latest one is also task_steps.result
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  step TEXT NOT NULL CHECK (step IN ('plan','coding','review','test')),
+  version INTEGER NOT NULL,
+  content TEXT NOT NULL,
+  verdict TEXT CHECK (verdict IN ('pass','fail')),
+  author TEXT NOT NULL CHECK (author IN ('agent','user')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (task_id, step, version)
 );
 CREATE TABLE IF NOT EXISTS messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -723,6 +759,7 @@ CREATE TABLE IF NOT EXISTS messages (
   attachments TEXT NOT NULL DEFAULT '[]',
   reply_to TEXT,
   final INTEGER NOT NULL DEFAULT 0,  -- 1: the question or result a run of the agent ended with. Its other messages belong to the log
+  document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,  -- the version this message brought
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -748,6 +785,7 @@ export const documentName = (step) => `${step}.md`;
  * Allowed actions for a task in the column `step`. `row` is the state of that step (absent for Done).
  * The user may move a task to any column unless its agent is running: moveTo lists the later ones, returnTo the earlier ones.
  * next is the column to suggest: only a step that succeeded has one.
+ * reply continues the chat with the agent, so it needs an earlier run. run starts a new session.
  */
 export function actionsFor(step, row) {
   const actions = { run: false, reply: false, stop: false, next: null, moveTo: [], returnTo: [] };
@@ -756,7 +794,7 @@ export function actionsFor(step, row) {
   const free = { ...actions, moveTo: COLUMNS.slice(index + 1), returnTo: COLUMNS.slice(0, index) };
   if (step === 'done') return free;
   const passed = row.state === 'done' && !row.stale && (!hasVerdict(step) || row.verdict === 'pass');
-  return { ...free, run: true, reply: row.state === 'waiting', next: passed ? COLUMNS[index + 1] : null };
+  return { ...free, run: true, reply: row.state !== 'idle', next: passed ? COLUMNS[index + 1] : null };
 }
 
 // ---------- What an agent is told ----------
@@ -771,7 +809,7 @@ export const STEP_RULES = {
 - Write the plan so that a developer can carry it out without analysing the task again: exact files, functions, names and data.`,
   coding: `You are a senior software developer. Make the change that the task asks for.
 - When there is a plan.md, use it as your guide, not as a script. Check it against the code, choose a better way where the code calls for one, and report the difference.
-- When there is no plan.md, analyse the task and the related code yourself, decide on a short approach, then carry it out. Do not stop only because there is no plan.
+- When there is no plan.md, analyse the task and the related code yourself, write the plan in the way missing_plan describes, then carry it out. Do not stop only because there is no plan.
 - Decide technical details yourself. Ask only when the answer would change the behavior or the scope.
 - Read the existing code and conventions before editing, and follow them.
 - Keep changes focused on the task. Do not change public APIs, schemas or business rules beyond what the task or the plan asks for without asking.
@@ -803,13 +841,18 @@ const MARKERS = {
 export const section = (tag, ...lines) => `<${tag}>\n${lines.filter(Boolean).join('\n')}\n</${tag.split(' ')[0]}>`;
 const documentSection = (step, content) => section(`document name="${documentName(step)}"`, content);
 const attached = (files) => section('attached_files', 'Read them directly from these paths:', ...files.map((f) => `- ${f}`));
-/** How to finish: the document of the step, then the result line */
-const ending = (step) => [
-  `When the step is complete, your final message is saved as ${documentName(step)}. The other steps see only that document, so it must be complete, in Markdown, with nothing before it. Keep it short: do not repeat the earlier documents or paste code that can be read in the files. Use these headings, translating only the text under them:`,
-  OUTLINES[step].map((line) => `## ${line}`).join('\n'),
+const outline = (step) => OUTLINES[step].map((line) => `## ${line}`).join('\n');
+/** Coding without a plan.md writes it first. takePlan() reads it. */
+const missingPlan = () => section('missing_plan', 'This task has no plan.md. Before you change any file, analyse the task and the related code, then send the complete plan as a message of its own, between a line <document name="plan.md"> and a line </document>. It is saved as the document of the Plan step. Then carry it out without waiting for approval. If the user only asks a question, answer it without a plan.',
+  'Use these headings, translating only the text under them:', outline('plan'));
+/** How to finish: a note and the document of the step, then the result line. In a chat, an answer without a document is enough. */
+const ending = (step, isReply) => [
+  isReply && `This is a chat with the user. If the message only asks for information and changes neither the work nor ${documentName(step)}, just answer it, without a document, and end with RESULT: ANSWER. If it changes the work or the document, do it and give the complete new ${documentName(step)}, not only the changed part. After changing any file, always give the document.`,
+  `When the step is complete, end with one final message: one to three sentences for the user about what you did, then the complete ${documentName(step)} between a line <document> and a line </document>, then the result line. The other steps see only that document, so it must be complete, in Markdown. Keep it short: do not repeat the earlier documents or paste code that can be read in the files. Use these headings, translating only the text under them:`,
+  outline(step),
   'If you need an answer from the user, write only your questions instead.',
-  `The last line of your final message must be exactly one of the lines below, with nothing after it. ${MARKERS[hasVerdict(step) ? 'verdict' : 'plain']}`,
-].join('\n\n');
+  `The last line of your final message must be exactly one of the lines below, with nothing after it. ${MARKERS[hasVerdict(step) ? 'verdict' : 'plain']}${isReply ? '\nRESULT: ANSWER' : ''}`,
+].filter(Boolean).join('\n\n');
 
 /**
  * Prompt of a new session.
@@ -817,9 +860,10 @@ const ending = (step) => [
  * skipped, outdated: earlier steps without a document, and those whose document is older than the work before it;
  * previous: this step's last document when it runs again; inputs: the user's messages [{ step, content, reply_to }];
  * project: with its own prompt and rules, and the prompt, rules and skills of each step, where built_in_skills says whether to send the built-in ones;
- * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when an interrupted conversation continues without its session.
+ * knowledge: the applied documents about the project [{ name, content }]; files: attachment paths; log: this step's messages when a chat continues without its session, and isReply is set;
+ * needsPlan: Coding has to write plan.md first.
  */
-export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log }) {
+export function buildPrompt({ project, step, task, knowledge = [], documents, skipped = [], outdated = [], returned, previous, isRerun, inputs, files, log, isReply, needsPlan }) {
   const own = project.steps[step];
   return [
     section('role', `You are responsible for the ${STEP_NAMES[step]} step of a task on a Kanban board. The steps are Plan, Coding, Review and Test; another agent does each of the others.`, 'Write in the language of the task. Where the rules, prompts, knowledge and skills below disagree, the section that comes first wins. user_input wins over all of them.'),
@@ -839,18 +883,29 @@ export function buildPrompt({ project, step, task, knowledge = [], documents, sk
     returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
     isRerun && section('previous_run', 'This step ran before. An earlier run may have left changes in the files, so check their current state and continue from there.', previous && `The last complete ${documentName(step)}:\n${previous}`),
     log.length && section('conversation', 'The conversation of this step so far:', log.map((m) => `[${m.role}] ${m.content}`).join('\n\n')),
-    inputs.length && section('user_input', 'Later messages win over earlier ones.',
+    inputs.length && section('user_input', 'Later messages win over earlier ones. A question the agent has already answered asks for nothing now.',
       inputs.map((m) => `[${STEP_NAMES[m.step]}]${m.reply_to ? ` Question from the agent:\n${m.reply_to}\nAnswer:` : ''} ${m.content}`).join('\n\n')),
     files.length && attached(files),
-    section('request', `Do the ${STEP_NAMES[step]} step now.`, ending(step)),
+    needsPlan && missingPlan(),
+    section('request', isReply ? 'Respond to the last message in user_input.' : `Do the ${STEP_NAMES[step]} step now.`, ending(step, isReply)),
   ].filter(Boolean).join('\n\n');
 }
-/** Prompt for an answer inside the same session */
-export const buildReply = (step, content, files) => [content, files.length && attached(files), ending(step)].filter(Boolean).join('\n\n');
+/**
+ * Prompt for a message inside the same session: only what the session does not know yet.
+ * messages: [{ step, content }], also those of earlier steps; documents: [{ step, result }] with a newer version; returned: { step, result } when the task was sent back.
+ */
+export const buildReply = (step, { messages, documents, returned, files, needsPlan }) => [
+  ...messages.map((m) => (m.step === step ? m.content : `[${STEP_NAMES[m.step]}] ${m.content}`)),
+  returned && section('returned_work', `The ${STEP_NAMES[returned.step]} step sent this task back. Solve the problems it reported:`, returned.result),
+  documents.length && section('updated_documents', 'These replace the versions you know:', ...documents.map((d) => documentSection(d.step, d.result))),
+  files.length && attached(files),
+  needsPlan && missingPlan(),
+  ending(step, true),
+].filter(Boolean).join('\n\n');
 
 // ---------- How a run ended ----------
 // Agents often wrap the marker in Markdown (**RESULT: PASS**) or copy its explanation in parentheses
-const MARKER = /^[\s*_`#>-]*RESULT[\s*_`]*:[\s*_`]*(DONE|PASS|FAIL|NEEDS_INPUT)[\s*_`.]*(\([^)]*\)[\s*_`.]*)?$/i;
+const MARKER = /^[\s*_`#>-]*RESULT[\s*_`]*:[\s*_`]*(DONE|PASS|FAIL|NEEDS_INPUT|ANSWER)[\s*_`.]*(\([^)]*\)[\s*_`.]*)?$/i;
 const UNCLEAR = /^[\s*_`#>-]*RESULT[\s*_`]*:/;
 
 /**
@@ -859,7 +914,7 @@ const UNCLEAR = /^[\s*_`#>-]*RESULT[\s*_`]*:/;
  */
 function splitMarker(text = '') {
   const lines = text.trimEnd().split('\n');
-  const filled = lines.map((_, i) => i).filter((i) => lines[i].trim() && !/^\s*```\w*\s*$/.test(lines[i]));
+  const filled = lines.map((_, i) => i).filter((i) => lines[i].trim() && !/^\s*(```\w*|<\/document>)\s*$/.test(lines[i]));
   for (const i of filled.slice(-5).reverse()) {
     const marker = lines[i].match(MARKER)?.[1].toUpperCase();
     if (!marker && !UNCLEAR.test(lines[i])) continue;
@@ -871,37 +926,85 @@ function splitMarker(text = '') {
   }
   return { marker: null, body: text.trim() };
 }
-export const stripMarker = (text) => splitMarker(text).body;
+const stripMarker = (text) => splitMarker(text).body;
+/** What the user sees of a message */
+export const visibleText = (text) => stripMarker(text).replace(/^[ \t]*<\/?document(?: name="[^"]*")?>[ \t]*$/gm, '').trim();
 
+const lineOf = (tag) => new RegExp(`^[ \\t]*${tag}[ \\t]*$`, 'gm');
+const CLOSE = '</document>';
+/** Take the plan.md that Coding wrote out of a message: { plan, rest }. plan is null when there is none. */
+export function takePlan(text = '') {
+  const none = { plan: null, rest: text };
+  const [open] = text.matchAll(lineOf('<document name="plan\\.md">'));
+  if (!open) return none;
+  const start = open.index + open[0].length;
+  // The plan itself may contain the tags, so it ends at the last one before coding.md
+  const next = [...text.matchAll(lineOf('<document(?: name="coding\\.md")?>'))].find((m) => m.index >= start)?.index ?? Infinity;
+  const ends = [...text.matchAll(lineOf(CLOSE))].filter((m) => m.index >= start);
+  const close = ends.findLast((m) => m.index < next) ?? ends.at(-1);
+  const plan = close && text.slice(start, close.index).trim();
+  if (!plan) return none;
+  return { plan, rest: `${text.slice(0, open.index)}${text.slice(close.index + close[0].length)}`.trim() };
+}
+/** Separate the document of a step from the note to the user: { document, message }. document is '' without tags. */
+function splitDocument(step, text) {
+  const [open] = text.matchAll(lineOf(`<document(?: name="${step}\\.md")?>`));
+  if (!open) return { document: '', message: text };
+  const start = open.index + open[0].length;
+  const close = [...text.matchAll(lineOf(CLOSE))].findLast((m) => m.index >= start);
+  const after = close ? text.slice(close.index + close[0].length) : '';
+  return { document: text.slice(start, close?.index).trim(), message: [text.slice(0, open.index).trim(), after.trim()].filter(Boolean).join('\n\n') };
+}
+/**
+ * Find the document of a run: in tags in the last message, as the whole last message with all its headings, or in tags in an earlier one.
+ * Anything else is a document only in a first run, so a chat never replaces the document with a remark or a summary.
+ */
+function findDocument(step, body, earlier, isReply) {
+  const last = splitDocument(step, body);
+  if (last.document) return last;
+  if ((body.match(/^## /gm) ?? []).length >= OUTLINES[step].length) return { document: body, message: '' };
+  const before = earlier.map((text) => splitDocument(step, stripMarker(text)).document).findLast(Boolean);
+  if (before) return { document: before, message: body };
+  return isReply ? { document: '', message: body } : { document: body, message: '' };
+}
 /** A final reply ending in a question means the agent needs input */
 const looksLikeQuestion = (text) => /\?\s*(\*\*|`|\))?\s*$/m.test(text.split('\n').filter(Boolean).slice(-3).join('\n'));
 
 /**
- * Decide how a run ended: { state, verdict, result, note }.
- * texts: the agent's messages in order; denials: refused tool calls; asked: a tool asked the user something.
+ * Decide how a run ended: { state, verdict, result, message, note }.
+ * result is the document and message the note of the agent beside it. The state "answer" means that the step stays as it was.
+ * texts: the agent's messages in order; denials: refused tool calls; asked: a tool asked the user something;
+ * isReply: the run was a message in the chat; hasDocument: the step has a document from before.
  */
-export function decideOutcome({ step, stopped, cliError, texts, denials, asked }) {
-  const end = (state, note = '', verdict = null, result = null) => ({ state, verdict, result, note });
+export function decideOutcome({ step, stopped, cliError, texts, denials, asked, isReply = false, hasDocument = true }) {
+  const end = (state, note = '', { verdict = null, result = null, message = '' } = {}) => ({ state, verdict, result, message, note });
   if (stopped) return end('stopped', 'Agent stopped.');
-  const { marker, body } = splitMarker(texts.at(-1));
-  const result = body || stripMarker(texts.at(-2)); // the marker may come alone in its own message
+  const own = step === 'coding' ? texts.map((text) => takePlan(text).rest) : texts; // without the plan.md that Coding wrote
+  const { marker, body: lastBody } = splitMarker(own.at(-1));
+  const body = lastBody || stripMarker(own.at(-2)); // the marker may come alone in its own message
   const denied = denials.length
     ? `Permission denied: ${denials.join('; ')}.\nA reply does not grant permission. Turn on "Auto-approve permissions" for the AI agent of this step. If it is on already, a policy on this computer limits it: allow the exact command in the extra arguments of the agent, e.g. --allowedTools "Bash(npm test *)", unless the policy forbids it. Then run the step again.`
     : '';
+  const notes = (...list) => list.filter(Boolean).join('\n');
 
-  if (cliError) return end('error', [cliError, denied].filter(Boolean).join('\n'));
-  if (marker === 'UNCLEAR') return end('error', 'The result line of the agent is unclear');
+  if (cliError) return end('error', notes(cliError, denied));
+  if (marker === 'UNCLEAR' || (marker === 'ANSWER' && !isReply)) return end('error', 'The result line of the agent is unclear');
   if (marker === 'NEEDS_INPUT') return end('waiting', denied);
-  if (hasVerdict(step)) {
-    if (marker === 'PASS' || marker === 'FAIL') {
-      return result ? end('done', denied, marker.toLowerCase(), result) : end('error', 'The agent gave a verdict without a report');
-    }
-  } else if (marker === 'FAIL') return end('error', 'The agent reported that it could not finish');
-  else if (marker && result) return end('done', denied, null, result);
+  if (marker === 'FAIL' && !hasVerdict(step)) return end('error', 'The agent reported that it could not finish');
+  if (marker === 'ANSWER') return body ? end('answer', denied, { message: body }) : end('error', 'The agent ended without a reply');
+
+  const { document: result, message } = findDocument(step, body, own.slice(0, -1), isReply);
+  if (marker && (!hasVerdict(step) || marker !== 'DONE')) {
+    if (result) return end('done', denied, { verdict: hasVerdict(step) ? marker.toLowerCase() : null, result, message });
+    if (isReply && body) return end('answer', notes(`The agent gave no ${hasDocument ? 'new ' : ''}${documentName(step)}${hasDocument ? ', so the last version stays' : ''}.`, denied), { message });
+    if (hasVerdict(step)) return end('error', 'The agent gave a verdict without a report');
+  }
 
   if (denied || asked) return end('waiting', denied);
-  if (!result) return end('error', 'The agent ended without a reply');
-  if (looksLikeQuestion(result)) return end('waiting');
-  return hasVerdict(step) ? end('error', 'The agent did not give a verdict') : end('done', '', null, result);
+  if (!body) return end('error', 'The agent ended without a reply');
+  const tagged = !!splitDocument(step, body).document;
+  if (isReply && !tagged) return end('answer', '', { message: body });
+  if (!tagged && looksLikeQuestion(body)) return end('waiting');
+  return hasVerdict(step) ? end('error', 'The agent did not give a verdict') : end('done', '', { result, message });
 }
 ````

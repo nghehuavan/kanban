@@ -35,9 +35,12 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 
 - These are the usual actions. In every state but Running, **Move to** and **Return to** in the task also reach any other column. The agent of a later step is told which earlier steps were skipped or are outdated.
 - Passed and Failed exist only in Review and Test.
-- Each step keeps one Markdown document. A new run replaces it only when it finishes; after an error the old document stays readable.
-- The next agents receive the complete documents of the earlier steps, your messages and your attachments.
-- The conversation with the agent is kept when a step runs again; its log starts over. **Conversation** has your messages and the questions and results of the agent; what it thinks and does on the way is in **Log**, which is closed until you open it. The next run receives your messages. Press **Remove** on one to stop sending it.
+- Each step has one Markdown document, and every change adds a version. After an error the last version stays.
+- The next agents receive the latest documents of the earlier steps, your attachments, and your messages that are newer than those documents.
+- **Send** continues the chat with the agent of the step in the same session, so it still knows the code it has read. Ask a question, and it only answers. Request a change, and it does the work and adds a new version of the document.
+- **Run again** starts a new session. The chat and the versions stay; the **Log**, with what the agent thinks and does on the way, starts over. Use it when a chat has become long, because a long session costs more tokens.
+- New sessions receive your messages. Press **Remove** on one to stop sending it.
+- When you run Coding without a `plan.md`, its agent writes one for the Plan step first, then goes on without waiting for approval.
 - Drag a card inside its column to change the order, or to another column to move the task there. A running task cannot leave its column.
 
 ## Step documents
@@ -49,9 +52,9 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 | Review | `review.md` | Problems found and what was checked |
 | Test | `test.md` | What was tested, failures, what was not tested |
 
-They are stored in the database with the task, not in the project folder. Coding works from `plan.md`; Review and Test work from `plan.md` and `coding.md`. Every document can be downloaded.
+They are stored in the database with the task, not in the project folder. Coding works from `plan.md`; Review and Test work from `plan.md` and `coding.md`. Each version is at the end of the reply that brought it: the latest one is open, the older ones are folded, and all of them can be downloaded. The later steps use only the latest version.
 
-**Edit** on `plan.md` corrects the plan without another run. Saving makes later results outdated. A finished task must be returned to an earlier step first.
+**Edit** on the latest `plan.md` corrects the plan without another run. Saving adds a version and makes later results outdated. A finished task must be returned to an earlier step first.
 
 ## Settings
 
@@ -141,12 +144,13 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/ui.js           Icons, DOM helpers, API calls, dialogs
   js/store.js        Data of the page, task states and actions
   js/board.js        Columns and cards
-  js/task.js         Task dialog: documents, plan editor, conversation, message box
+  js/task.js         Task dialog: chat, document versions, plan editor, message box
   js/projects.js     Project list and form with its knowledge, step settings, folder picker
   js/research.js     Research dialog of a project
   js/settings.js     AI Agents editor
   js/agent-check.js  Dialog that checks the agent CLIs
-test/skills.test.js  Built-in skills, order of the prompt and the switch of each step
+test/                Tests, run with npm test
+test-support/        Fake CLI and temporary folders for the tests
 ```
 
 **Automatic mode later:** listen to the `finished` event in `server/tasks.js` and call `nextStep`, `returnStep` and `runStep`. They enforce the same rules as the buttons; `runCount` can limit the loop.

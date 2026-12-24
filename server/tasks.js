@@ -4,16 +4,16 @@ import { db, httpError } from './db.js';
 import { isDirectory, onlyUploads, removeUploads } from './files.js';
 import { stepKnowledge } from './knowledge.js';
 import { getProject } from './settings.js';
-import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName, stripMarker } from './workflow.js';
+import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName, takePlan, visibleText } from './workflow.js';
 import { runCli, killRun, killTree } from './runner.js';
 
 /**
  * Events: task, task_deleted, message, message_deleted, log_cleared, delta, and
- * finished { taskId, step, state, verdict, runCount } once per run.
+ * finished { taskId, step, state, verdict, runCount, answered } once per run. answered: the agent only answered, and the step stays as it was.
  * An automatic mode only needs to listen to "finished" and call nextStep, returnStep and runStep.
  */
 export const events = new EventEmitter();
-const running = new Map(); // task id -> { child, stopped }
+const running = new Map(); // task id -> { child, stopped, messageId }
 
 // ---------- Reading ----------
 const findTask = (id) => db.prepare('SELECT * FROM tasks WHERE id=?').get(id);
@@ -41,7 +41,8 @@ export const listTasks = (projectId) => db.prepare('SELECT * FROM tasks WHERE pr
 export function getTask(id) {
   const task = needTask(id);
   const steps = findSteps(id).map(({ step, state, verdict, result, stale, run_count, agent_name, agent_id }) => ({ step, state, verdict, result, stale, run_count, agent_name, agent_id }));
-  return { ...summary(task), steps, messages: db.prepare('SELECT * FROM messages WHERE task_id=? ORDER BY id').all(id).map(toMessage) };
+  const documents = db.prepare('SELECT id, step, version, content, verdict, author, created_at FROM documents WHERE task_id=? ORDER BY id').all(id);
+  return { ...summary(task), steps, documents, messages: db.prepare('SELECT * FROM messages WHERE task_id=? ORDER BY id').all(id).map(toMessage) };
 }
 /** Tell the page about a change and return the full task */
 function changed(taskId) {
@@ -91,46 +92,70 @@ export function deleteProject(id) {
 }
 
 // ---------- Step documents ----------
-/** name: plan.md, coding.md, review.md or test.md */
-export function getDocument(taskId, name) {
+const latestDocument = (taskId, step) => db.prepare('SELECT * FROM documents WHERE task_id=? AND step=? ORDER BY version DESC LIMIT 1').get(taskId, step);
+/** Add a version and return its id, or null when nothing changed */
+function addDocument(taskId, step, content, verdict, author) {
+  const latest = latestDocument(taskId, step);
+  if (latest?.content === content && latest.verdict === verdict) return null;
+  return db.prepare('INSERT INTO documents (task_id, step, version, content, verdict, author) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(taskId, step, (latest?.version ?? 0) + 1, content, verdict, author).lastInsertRowid;
+}
+/** name: plan.md, coding.md, review.md or test.md. Without a version: the latest one. */
+export function getDocument(taskId, name, version) {
   needTask(taskId);
-  const row = findSteps(taskId).find((r) => documentName(r.step) === name);
-  if (!row?.result) throw httpError(404, `This task has no ${name}`);
-  return row;
+  const step = STEPS.find((s) => documentName(s) === name);
+  const document = version === undefined ? latestDocument(taskId, step)
+    : db.prepare('SELECT * FROM documents WHERE task_id=? AND step=? AND version=?').get(taskId, step, version);
+  if (!document) throw httpError(404, `This task has no ${name}${version === undefined ? '' : ' of this version'}`);
+  return document;
 }
 /**
- * The user corrects plan.md by hand. The plan counts as complete again, and work based on the old one is outdated.
- * run_count is the run the user was looking at, so an edit never replaces a newer plan.
+ * The user corrects plan.md by hand, which adds a version. The plan counts as complete again, and work based on the old one is outdated.
+ * version is the one the user was looking at, so an edit never replaces a newer plan.
  */
-export function savePlan(taskId, name, { content, run_count: runCount }) {
-  const row = getDocument(taskId, name);
-  if (row.step !== 'plan') throw httpError(400, 'Only plan.md can be edited');
+export function savePlan(taskId, name, { content, version }) {
+  const latest = getDocument(taskId, name);
+  if (latest.step !== 'plan') throw httpError(400, 'Only plan.md can be edited');
   const result = String(content ?? '').trim();
   if (!result) throw httpError(400, 'The plan is empty');
   notRunning(taskId);
   if (findTask(taskId).step === 'done') throw httpError(409, 'Return the task to an earlier step first');
-  if (runCount !== row.run_count) throw httpError(409, 'The plan has changed since you opened it');
-  if (result === row.result && row.state === 'done' && !row.stale) return getTask(taskId);
+  if (version !== latest.version) throw httpError(409, 'The plan has changed since you opened it');
+  const row = findStep(taskId, 'plan');
+  if (result === latest.content && row.state === 'done' && !row.stale) return getTask(taskId);
   db.transaction(() => {
     complete(taskId, 'plan', null, result);
-    db.prepare('UPDATE task_steps SET session_id=NULL WHERE task_id=?').run(taskId); // open sessions only know the old plan
+    const documentId = addDocument(taskId, 'plan', result, null, 'user');
+    if (documentId) addMessage(taskId, 'plan', 'system', 'Edited plan.md', { documentId });
   })();
   return changed(taskId);
 }
+/** Coding had no plan and wrote one. It is stored at once, so it stays when Coding fails later. */
+function savePlanFromCoding(taskId, plan, agent) {
+  if (!findTask(taskId)) return; // deleted while its agent was still writing
+  db.transaction(() => {
+    setStep(taskId, 'plan', { state: 'done', verdict: null, result: plan, stale: 0, return_from: null, chat_state: null, agent_name: agent.name });
+    const documentId = addDocument(taskId, 'plan', plan, null, 'agent');
+    addMessage(taskId, 'plan', 'assistant', 'Written by the Coding step, because there was no plan.', { documentId });
+  })();
+  changed(taskId);
+}
 /** Store the document of a step. Later documents were based on its previous version. */
 const complete = db.transaction((taskId, step, verdict, result) => {
-  setStep(taskId, step, { state: 'done', verdict, result, stale: 0, return_from: null });
+  setStep(taskId, step, { state: 'done', verdict, result, stale: 0, return_from: null, chat_state: null });
   for (const later of STEPS.slice(STEPS.indexOf(step) + 1)) {
     db.prepare('UPDATE task_steps SET stale=1 WHERE task_id=? AND step=? AND result IS NOT NULL').run(taskId, later);
   }
 });
 
 // ---------- Messages ----------
-function addMessage(taskId, step, role, content, attachments = [], replyTo = null) {
-  if (!findTask(taskId)) return; // deleted while its agent was still writing
-  const { lastInsertRowid } = db.prepare('INSERT INTO messages (task_id, step, role, content, attachments, reply_to) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(taskId, step, role, content, JSON.stringify(attachments), replyTo);
+/** Returns the id. A message with a document is final: it stays when the step runs again. */
+function addMessage(taskId, step, role, content, { attachments = [], replyTo = null, documentId = null } = {}) {
+  if (!findTask(taskId)) return null; // deleted while its agent was still writing
+  const { lastInsertRowid } = db.prepare('INSERT INTO messages (task_id, step, role, content, attachments, reply_to, document_id, final) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(taskId, step, role, content, JSON.stringify(attachments), replyTo, documentId, documentId ? 1 : 0);
   events.emit('message', toMessage(db.prepare('SELECT * FROM messages WHERE id=?').get(lastInsertRowid)));
+  return lastInsertRowid;
 }
 /** The text and files sent with an action, or null when there are none */
 function readInput(body) {
@@ -138,8 +163,8 @@ function readInput(body) {
   const attachments = onlyUploads(body.attachments);
   return content || attachments.length ? { content: content || 'See the attached files.', attachments } : null;
 }
-const addInput = (taskId, step, input, replyTo) => input && addMessage(taskId, step, 'user', input.content, input.attachments, replyTo);
-/** The user can remove feedback that no longer applies, so later runs do not receive it */
+const addInput = (taskId, step, input, replyTo) => input && addMessage(taskId, step, 'user', input.content, { attachments: input.attachments, replyTo });
+/** The user can remove feedback that no longer applies, so new sessions do not receive it */
 export function deleteInput(taskId, messageId) {
   needTask(taskId);
   notRunning(taskId);
@@ -176,7 +201,7 @@ export function returnStep(taskId, { step, to, ...body }) {
     moveTo(task, to, body.position);
     // Coming back from a step that ran means the earlier work has to be done again.
     // Its report is passed on, unless it is outdated and was already handled.
-    if (row?.state !== 'idle') setStep(taskId, to, { stale: 1, return_from: row && !row.stale ? task.step : null });
+    if (row?.state !== 'idle') setStep(taskId, to, { stale: 1, return_from: row && !row.stale ? task.step : null, return_sent: 0 });
     addInput(taskId, to, readInput(body));
   })();
   return changed(taskId);
@@ -186,60 +211,106 @@ export function returnStep(taskId, { step, to, ...body }) {
 export function runStep(taskId, { step: expected, ...body }) {
   const { task, row } = allow(taskId, expected, (a) => a.run);
   return start(task, () => {
-    // The conversation stays, without the log of the last run and its document, which the new run replaces
+    // The chat stays, without the log of the last run
     db.prepare("DELETE FROM messages WHERE task_id=? AND step=? AND role<>'user' AND final=0").run(taskId, task.step);
-    db.prepare("UPDATE messages SET content=? WHERE task_id=? AND step=? AND role='assistant' AND content=?").run(`Wrote ${documentName(task.step)} (earlier run)`, taskId, task.step, row.result);
     events.emit('log_cleared', { task_id: taskId, step: task.step });
     addInput(taskId, task.step, readInput(body));
-    setStep(taskId, task.step, { run_count: row.run_count + 1, session_id: null });
-    return { isRerun: row.run_count > 0, log: [] };
+    setStep(taskId, task.step, { run_count: row.run_count + 1, session_id: null, chat_state: null });
+    return { isReply: false, isRerun: row.run_count > 0 || !!row.result, log: [] };
   });
 }
-/** Answer the agent inside its session. A new session starts when the old one cannot be resumed. */
+/** A message in the chat with the agent, inside its session. A new session starts when the old one cannot be continued. */
 export function replyStep(taskId, { step: expected, ...body }) {
   const input = readInput(body);
-  if (!input) throw httpError(400, 'Write an answer first');
+  if (!input) throw httpError(400, 'Write a message first');
   const { task, row } = allow(taskId, expected, (a) => a.reply);
   return start(task, (agent) => {
-    const log = db.prepare("SELECT id, role, content FROM messages WHERE task_id=? AND step=? AND role IN ('user','assistant','tool') ORDER BY id").all(taskId, task.step);
-    addInput(taskId, task.step, input, log.findLast((m) => m.role === 'assistant')?.content);
-    if (row.session_id && row.session_agent_id === agent.id) {
-      return { sessionId: row.session_id, prompt: buildReply(task.step, input.content, input.attachments.map((a) => a.path)) };
-    }
-    return { isRerun: row.run_count > 1, log };
+    const log = chatLog(taskId, task.step);
+    addInput(taskId, task.step, input, row.state === 'waiting' ? log.findLast((m) => m.role === 'assistant')?.content : null);
+    setStep(taskId, task.step, { chat_state: row.chat_state ?? row.state });
+    const canResume = row.session_id && row.session_agent_id === agent.id;
+    return { isReply: true, isRerun: !!row.result || row.run_count > 1, log, session: canResume ? { id: row.session_id, news: newsFor(taskId, row) } : null };
   });
 }
+/** The chat of a step for a session that does not know it. A document is only named, because the prompt has the latest version. */
+const chatLog = (taskId, step) => db.prepare(`SELECT m.id, m.role, m.content, d.version FROM messages m LEFT JOIN documents d ON d.id=m.document_id
+  WHERE m.task_id=? AND m.step=? AND m.role IN ('user','assistant','tool') ORDER BY m.id`).all(taskId, step)
+  .map(({ version, ...m }) => (version ? { ...m, content: [`Wrote ${documentName(step)} v${version}`, m.content].filter(Boolean).join('\n') } : m));
 
-/** prepare(agent) records the request and returns { sessionId, prompt } or, for a new session, { isRerun, log } */
+/** What the session of a step does not know yet: messages, newer documents, and the report of the step that sent the task back */
+function newsFor(taskId, row) {
+  const index = STEPS.indexOf(row.step);
+  const messages = db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' AND id>? ORDER BY id").all(taskId, row.seen_message_id).map(toMessage)
+    .filter((m) => m.step === row.step || (STEPS.indexOf(m.step) < index && m.id > includedUpTo(taskId, m.step)));
+  const isNew = (step) => latestDocument(taskId, step)?.id > row.seen_document_id;
+  const rows = findSteps(taskId);
+  return {
+    messages,
+    documents: rows.slice(0, index + 1).filter((r) => r.result && isNew(r.step)),
+    returned: rows.find((r) => r.step === row.return_from && r.result && !row.return_sent),
+    files: [...new Set(messages.flatMap((m) => m.attachments.map((a) => a.path)))],
+  };
+}
+/** The latest document of a step includes the messages before it, so later steps do not need them */
+const includedUpTo = (taskId, step) => db.prepare('SELECT MAX(id) FROM messages WHERE document_id=?').pluck().get(latestDocument(taskId, step)?.id ?? 0) ?? 0;
+/** The session has received everything there is now */
+const markSeen = (taskId, step) => db.prepare(`UPDATE task_steps SET return_sent=1,
+  seen_document_id=COALESCE((SELECT MAX(id) FROM documents WHERE task_id=@taskId), 0),
+  seen_message_id=COALESCE((SELECT MAX(id) FROM messages WHERE task_id=@taskId), 0) WHERE task_id=@taskId AND step=@step`).run({ taskId, step });
+
+/** prepare(agent) records the request and returns { isReply, isRerun, log, session }. session: { id, news } to continue one, otherwise empty. */
 function start(task, prepare) {
   const { id: taskId, step } = task;
   notRunning(taskId);
   const project = getProject(task.project_id);
   if (!isDirectory(project.path)) throw httpError(400, `The project folder does not exist: ${project.path}`);
-  const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(findStep(taskId, step).agent_id ?? project.steps[step].agent_id);
+  const { agent_id: ownAgentId } = findStep(taskId, step);
+  const agent = db.prepare('SELECT * FROM agents WHERE id=?').get(ownAgentId ?? project.steps[step].agent_id);
+  const needsPlan = step === 'coding' && !findStep(taskId, 'plan').result;
 
-  const { sessionId, prompt } = db.transaction(() => {
-    const request = prepare(agent);
+  const { request, prompt } = db.transaction(() => {
+    const r = { ...prepare(agent), needsPlan };
     setStep(taskId, step, { state: 'running', agent_name: agent.name });
-    return request.prompt ? request : { prompt: newSessionPrompt(task, project, request) };
+    return { request: r, prompt: r.session ? buildReply(step, { ...r.session.news, needsPlan }) : newSessionPrompt(task, project, r) };
   })();
-  const run = { child: null, stopped: false };
+  const run = { child: null, stopped: false, messageId: null };
   running.set(taskId, run);
-  const { child, done } = runCli(agent, { prompt, sessionId, cwd: project.path }, {
+  let planMissing = needsPlan;
+  const hooks = {
     onSession: (id) => setStep(taskId, step, { session_id: id, session_agent_id: agent.id }),
-    onText: (content) => { if (stripMarker(content)) addMessage(taskId, step, 'assistant', stripMarker(content)); },
+    onText: (text) => {
+      const { plan, rest } = planMissing ? takePlan(text) : { plan: null, rest: text };
+      if (plan) {
+        planMissing = false;
+        savePlanFromCoding(taskId, plan, agent);
+      }
+      const content = visibleText(rest);
+      if (content) run.messageId = addMessage(taskId, step, 'assistant', content);
+    },
     onTool: (description) => addMessage(taskId, step, 'tool', description),
-    onDelta: (key, text) => events.emit('delta', { task_id: taskId, step, key, text: stripMarker(text) }),
-  });
-  run.child = child;
-  done.then((output) => {
-    running.delete(taskId);
-    finish(taskId, step, decideOutcome({ step, stopped: run.stopped, ...output }));
-  });
+    onDelta: (key, text) => events.emit('delta', { task_id: taskId, step, key, text: visibleText(text) }),
+  };
+  const launch = (text, sessionId) => {
+    const { child, done } = runCli(agent, { prompt: text, sessionId, cwd: project.path }, hooks);
+    run.child = child;
+    done.then((output) => {
+      // Antigravity does not say why it could not continue. The next message then starts a new session.
+      const unusable = output.sessionLost || (agent.type === 'antigravity' && output.cliError && !output.texts.length);
+      if (sessionId && unusable && !run.stopped) {
+        setStep(taskId, step, { session_id: null });
+        if (output.sessionLost) return launch(newSessionPrompt(task, project, request), null);
+      }
+      running.delete(taskId);
+      const outcome = decideOutcome({ step, stopped: run.stopped, isReply: request.isReply, hasDocument: !!findStep(taskId, step)?.result, ...output });
+      if (outcome.state === 'done' && planMissing) outcome.note = [outcome.note, 'The agent gave no plan.md.'].filter(Boolean).join('\n');
+      return finish(taskId, step, run, outcome);
+    });
+  };
+  launch(prompt, request.session?.id ?? null);
   return changed(taskId);
 }
 
-function newSessionPrompt(task, project, { isRerun, log }) {
+function newSessionPrompt(task, project, { isReply, isRerun, needsPlan, log }) {
   const rows = findSteps(task.id);
   const index = STEPS.indexOf(task.step);
   const own = rows[index];
@@ -247,27 +318,48 @@ function newSessionPrompt(task, project, { isRerun, log }) {
   const names = (list) => list.map((r) => r.step);
   const inputs = db.prepare("SELECT * FROM messages WHERE task_id=? AND role='user' ORDER BY id").all(task.id).map(toMessage);
   return buildPrompt({
-    project, task, step: task.step, isRerun, log,
+    project, task, step: task.step, isReply, isRerun, needsPlan, log,
     knowledge: stepKnowledge(project.id, task.step),
     documents: earlier.filter((r) => r.result),
     skipped: names(earlier.filter((r) => !r.result)),
     outdated: names(earlier.filter((r) => r.result && r.stale)),
     returned: rows.find((r) => r.step === own.return_from && r.result),
     previous: own.result,
-    inputs: inputs.filter((m) => STEPS.indexOf(m.step) <= index && !log.some((l) => l.id === m.id)),
+    inputs: inputs.filter((m) => (m.step === task.step ? !log.some((l) => l.id === m.id) : STEPS.indexOf(m.step) < index && m.id > includedUpTo(task.id, m.step))),
     files: [...new Set(inputs.flatMap((m) => m.attachments.map((a) => a.path)))],
   });
 }
 
-function finish(taskId, step, { state, verdict, result, note }) {
+function finish(taskId, step, run, { state, verdict, result, message, note }) {
   if (!findTask(taskId)) return; // deleted while running
-  if (state === 'done') complete(taskId, step, verdict, result);
-  else setStep(taskId, step, { state }); // the last document stays readable, but it does not unlock the task
-  // A stopped agent has not said anything final
-  if (state !== 'stopped') db.prepare("UPDATE messages SET final=1 WHERE id=(SELECT MAX(id) FROM messages WHERE task_id=? AND step=? AND role='assistant')").run(taskId, step);
-  if (note) addMessage(taskId, step, state === 'error' ? 'error' : 'system', note);
+  const answered = state === 'answer';
+  db.transaction(() => {
+    let documentId = null;
+    if (state === 'done') {
+      complete(taskId, step, verdict, result);
+      documentId = addDocument(taskId, step, result, verdict, 'agent');
+      closeMessage(taskId, step, run, message || (documentId ? '' : `${documentName(step)} is unchanged.`), documentId);
+    } else {
+      // The last document stays readable, but it does not unlock the task. After a chat, an answer gives the state from before it back,
+      // unless the agent was interrupted in a step that changes files.
+      const { chat_state: before } = findStep(taskId, step);
+      const halfDone = ['error', 'stopped'].includes(state) && ['coding', 'test'].includes(step);
+      setStep(taskId, step, answered ? { state: before, chat_state: null } : { state, chat_state: halfDone ? null : before });
+      // A stopped agent has not said anything final
+      if (answered) closeMessage(taskId, step, run, visibleText(message), null);
+      else if (state !== 'stopped') db.prepare('UPDATE messages SET final=1 WHERE id=?').run(run.messageId);
+    }
+    if (note) addMessage(taskId, step, state === 'error' ? 'error' : 'system', note);
+    if (state !== 'error' && state !== 'stopped') markSeen(taskId, step);
+  })();
   changed(taskId);
-  events.emit('finished', { taskId, step, state, verdict, runCount: findStep(taskId, step).run_count });
+  const row = findStep(taskId, step);
+  events.emit('finished', { taskId, step, state: row.state, verdict: row.verdict, runCount: row.run_count, answered });
+}
+/** The last message of a run becomes its reply in the chat, with the version it brought */
+function closeMessage(taskId, step, run, content, documentId) {
+  const id = run.messageId ?? addMessage(taskId, step, 'assistant', content);
+  db.prepare('UPDATE messages SET content=?, document_id=?, final=1 WHERE id=?').run(content, documentId, id);
 }
 
 // ---------- Stopping ----------

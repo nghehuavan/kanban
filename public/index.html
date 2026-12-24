@@ -48,14 +48,10 @@
           <textarea id="task-desc" class="textarea" rows="3" placeholder="Describe the task…" aria-label="Description"></textarea>
         </details>
         <div id="step-meta"></div>
-        <div id="step-notes"></div>
-        <div id="step-result"></div>
-        <section id="chat-box" aria-labelledby="chat-title">
-          <h3 id="chat-title" class="label">Conversation</h3>
-          <div id="chat"></div>
-        </section>
+        <div id="chat" role="log" aria-label="Chat with the agent"></div>
+        <div id="live" class="msg assistant hidden"></div>
         <details id="log-box">
-          <summary><span>Log</span><span id="log-count"></span><span id="log-last"></span></summary>
+          <summary><span>Log</span><span id="log-count"></span></summary>
           <div id="log"></div>
         </details>
       </div>

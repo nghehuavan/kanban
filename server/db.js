@@ -77,7 +77,22 @@ const SCHEMA = `
     session_agent_id INTEGER,
     agent_name TEXT,
     agent_id INTEGER REFERENCES agents(id) ON DELETE SET NULL,  -- NULL: use the agent of the project
+    seen_document_id INTEGER NOT NULL DEFAULT 0,  -- the session knows the documents and messages up to these
+    seen_message_id INTEGER NOT NULL DEFAULT 0,
+    return_sent INTEGER NOT NULL DEFAULT 0,  -- 1: the session has received the report of return_from
+    chat_state TEXT,  -- the state from before a chat that was interrupted. An answer brings it back.
     PRIMARY KEY (task_id, step)
+  );
+  CREATE TABLE IF NOT EXISTS documents (  -- every version of the documents; the latest one is also task_steps.result
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    step TEXT NOT NULL CHECK (step IN ('plan','coding','review','test')),
+    version INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    verdict TEXT CHECK (verdict IN ('pass','fail')),
+    author TEXT NOT NULL CHECK (author IN ('agent','user')),
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (task_id, step, version)
   );
   CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -88,6 +103,7 @@ const SCHEMA = `
     attachments TEXT NOT NULL DEFAULT '[]',
     reply_to TEXT,
     final INTEGER NOT NULL DEFAULT 0,  -- 1: the question or result a run of the agent ended with. Its other messages belong to the log
+    document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,  -- the version this message brought
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
@@ -97,19 +113,35 @@ const SCHEMA = `
 /** CREATE TABLE IF NOT EXISTS does not change a table that is already there. */
 function updateColumns() {
   const text = "TEXT NOT NULL DEFAULT ''";
-  for (const [table, name, type] of [['projects', 'rules', text], ['project_steps', 'skills', text], ['agents', 'lean', 'INTEGER NOT NULL DEFAULT 1'], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['project_steps', 'rules_draft', 'TEXT'], ['project_steps', 'built_in_skills', 'INTEGER NOT NULL DEFAULT 1'], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER']]) {
+  for (const [table, name, type] of [['projects', 'rules', text], ['project_steps', 'skills', text], ['agents', 'lean', 'INTEGER NOT NULL DEFAULT 1'], ['project_steps', 'prompt', text], ['project_steps', 'rules', text], ['project_steps', 'rules_draft', 'TEXT'], ['project_steps', 'built_in_skills', 'INTEGER NOT NULL DEFAULT 1'], ['agents', 'is_preferred', 'INTEGER NOT NULL DEFAULT 0'], ['agents', 'works', 'INTEGER'], ['task_steps', 'seen_document_id', 'INTEGER NOT NULL DEFAULT 0'], ['task_steps', 'seen_message_id', 'INTEGER NOT NULL DEFAULT 0'], ['task_steps', 'return_sent', 'INTEGER NOT NULL DEFAULT 0'], ['task_steps', 'chat_state', 'TEXT']]) {
     const exists = db.pragma(`table_info(${table})`).some((c) => c.name === name);
     if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   }
   // The project itself has no skills any more, only its steps
   if (db.pragma('table_info(projects)').some((c) => c.name === 'skills')) db.exec('ALTER TABLE projects DROP COLUMN skills');
-  if (db.pragma('table_info(messages)').some((c) => c.name === 'final')) return;
+  const hasColumn = (name) => db.pragma('table_info(messages)').some((c) => c.name === name);
   // Older messages do not say how a run ended: take the last one of the agent before the user wrote again
+  if (!hasColumn('final')) {
+    db.exec(`
+      ALTER TABLE messages ADD COLUMN final INTEGER NOT NULL DEFAULT 0;
+      UPDATE messages AS m SET final=1 WHERE role='assistant' AND COALESCE(
+        (SELECT n.role FROM messages n WHERE n.task_id=m.task_id AND n.step=m.step AND n.id>m.id AND n.role IN ('user','assistant') ORDER BY n.id LIMIT 1), 'user')='user';
+    `);
+  }
+  if (!hasColumn('document_id')) addFirstVersions();
+}
+/** Documents had no versions: the one of each step becomes v1, on the message that brought it */
+function addFirstVersions() {
   db.exec(`
-    ALTER TABLE messages ADD COLUMN final INTEGER NOT NULL DEFAULT 0;
-    UPDATE messages AS m SET final=1 WHERE role='assistant' AND COALESCE(
-      (SELECT n.role FROM messages n WHERE n.task_id=m.task_id AND n.step=m.step AND n.id>m.id AND n.role IN ('user','assistant') ORDER BY n.id LIMIT 1), 'user')='user';
+    ALTER TABLE messages ADD COLUMN document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL;
+    UPDATE task_steps SET seen_message_id=COALESCE((SELECT MAX(m.id) FROM messages m WHERE m.task_id=task_steps.task_id AND m.step=task_steps.step AND m.role='assistant'), 0);
   `);
+  for (const { task_id: taskId, step, result, verdict } of db.prepare("SELECT * FROM task_steps WHERE result IS NOT NULL AND result<>''").all()) {
+    const { lastInsertRowid: id } = db.prepare("INSERT INTO documents (task_id, step, version, content, verdict, author) VALUES (?, ?, 1, ?, ?, 'agent')").run(taskId, step, result, verdict);
+    const linked = db.prepare(`UPDATE messages SET document_id=?, content='', final=1 WHERE id=
+      (SELECT MAX(id) FROM messages WHERE task_id=? AND step=? AND role='assistant' AND content=?)`).run(id, taskId, step, result);
+    if (!linked.changes) db.prepare("INSERT INTO messages (task_id, step, role, content, final, document_id) VALUES (?, ?, 'system', ?, 1, ?)").run(taskId, step, `${step}.md`, id);
+  }
 }
 
 // ---------- Start ----------
@@ -125,6 +157,7 @@ db.transaction(() => {
 export const markInterrupted = db.transaction(() => {
   db.exec(`
     INSERT INTO messages (task_id, step, role, content) SELECT task_id, step, 'error', 'Interrupted by a server shutdown' FROM task_steps WHERE state='running';
+    UPDATE task_steps SET chat_state=NULL WHERE state='running' AND step IN ('coding','test'); -- they may have changed files
     UPDATE task_steps SET state='error' WHERE state='running';
   `);
 });
