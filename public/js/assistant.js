@@ -4,7 +4,7 @@ import { $, el, icon, api, askConfirm, autoGrow, md, taskLinks, withLoading } fr
 import { openAssistantSettings, selectProject } from './projects.js';
 import { isTaskOpen, openTask, openTaskId } from './task.js';
 
-const panel = $('#assistant'), box = $('#assistant-chat'), input = $('#assistant-input'), history = $('#assistant-history select');
+const panel = $('#assistant'), box = $('#assistant-chat'), input = $('#assistant-input'), history = $('#assistant-history');
 let chats = []; // of the open project, newest first
 let chat = null; // the chat on screen, null: a new one
 let running = null; // id of the chat the assistant is working in, whichever is on screen
@@ -61,22 +61,20 @@ async function openChat(id) {
   chat = loaded;
   render();
 }
-$('#assistant-delete').onclick = async () => {
-  const { id, title } = chat;
+async function deleteChat(button, { id, title }) {
   if (!await askConfirm(`Delete the chat "${title}"?\n\nIts messages and proposals are deleted too. Tasks and settings stay as they are. This cannot be undone.`, 'Delete chat')) return;
-  await withLoading($('#assistant-delete'), () => api('DELETE', `/api/assistant/chats/${id}`)).then(() => forgetChat(id)).catch(() => {}); // api() already showed the reason
+  await withLoading(button, () => api('DELETE', `/api/assistant/chats/${id}`)).then(() => forgetChat(id)).catch(() => {}); // api() already showed the reason
   input.focus();
-};
+}
 /** A chat was deleted here or on another page. When it was on screen, the newest one takes its place. */
 function forgetChat(id) {
   if (!chats.some((c) => c.id === id)) return;
   chats = chats.filter((c) => c.id !== id);
-  if (chat?.id !== id) return renderHead();
+  if (chat?.id !== id) return renderHistory();
   chat = null;
   render();
   load().catch(() => {});
 }
-history.onchange = () => openChat(Number(history.value) || null).catch(() => {});
 let shownProject = null;
 document.addEventListener('project-changed', () => {
   if (shownProject === S.projectId) return renderHead(); // only its settings changed
@@ -105,9 +103,21 @@ function renderHead() {
   const project = currentProject();
   if (!project) return;
   $('#assistant-info').textContent = [project.name, byId(S.agents, project.assistant.agent_id)?.name].filter(Boolean).join(' · ');
-  $('#assistant-history').classList.toggle('hidden', !chats.length);
-  history.replaceChildren(...(chat ? [] : [el('option', { value: '', selected: true }, 'New chat')]),
-    ...chats.map((c) => el('option', { value: c.id, selected: c.id === chat?.id }, c.title)));
+  renderHistory();
+}
+/** The column on the left: every chat of the project, newest first */
+function renderHistory() {
+  $('#assistant-new').classList.toggle('is-active', !chat);
+  history.replaceChildren(...chats.map((c) => {
+    const active = c.id === chat?.id;
+    const isBusy = c.id === running;
+    const remove = el('button', { class: 'button is-small is-quiet is-del', type: 'button', disabled: isBusy, title: isBusy ? 'Stop the assistant first' : 'Delete this chat', 'aria-label': `Delete the chat ${c.title}`, onclick: () => deleteChat(remove, c) }, icon('trash'));
+    return el('div', { class: `chat-row ${active ? 'is-active' : ''}` },
+      el('button', { class: 'chat-open', type: 'button', title: c.title, 'aria-current': active ? 'true' : 'false', onclick: () => openChat(c.id).then(() => input.focus()).catch(() => {}) },
+        el('span', { class: 'chat-name' }, c.title),
+        el('span', { class: 'role-sub' }, isBusy ? 'Answering…' : new Date(`${c.created_at.replace(' ', 'T')}Z`).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))),
+      remove);
+  }));
 }
 function renderMessage(m) {
   if (m.role === 'proposal') return renderProposal(m);
@@ -204,8 +214,6 @@ function renderLive() {
       live.text ? el('div', { class: 'md', html: md(live.text) }) : el('div', { class: 'live-action' }, live.activity ? `${live.activity.replaceAll('_', ' ')}…` : 'Working…')));
   }
   $('#assistant-stop').classList.toggle('hidden', !here);
-  $('#assistant-delete').classList.toggle('hidden', !chat);
-  $('#assistant-delete').disabled = here;
   showSend();
 }
 const isAtEnd = () => box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -215,9 +223,11 @@ const toEnd = () => { box.scrollTop = box.scrollHeight; };
 export function onAssistant({ project_id: projectId, chat_id: chatId, running: isRunning, activity, delta, message, deleted }) {
   if (projectId !== S.projectId) return;
   if (deleted) return forgetChat(chatId);
+  const before = running;
   if (isRunning && running !== chatId) live = { activity: '', text: '' };
   if (isRunning) running = chatId;
   else if (running === chatId) running = null;
+  if (running !== before) renderHistory();
   if (activity) live = { activity, text: '' };
   if (delta) live = { ...live, text: delta };
   if (message && !['user', 'proposal'].includes(message.role) && !isAssistantOpen()) toggles.forEach((b) => b.classList.add('has-news'));

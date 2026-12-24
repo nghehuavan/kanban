@@ -112,7 +112,7 @@ An agent can also study the project folder and propose these texts:
 - After every run you approved, the assistant answers once by itself, which costs some tokens. It does not when you stopped the run.
 - Choose its agent (Claude or Antigravity) in **Settings** of the project, or with its own settings button, which also has its prompt, rules and skills. These three apply from the next new chat.
 - It only gets the tools of the board, whatever the permissions and extra arguments of its agent say: it cannot read or write files or run commands. Antigravity still has its own web search, which it is only told not to use, and loads the MCP servers you set up in it.
-- Chats are kept in the database until you delete them with the trash button beside the list of chats. Stop the assistant first when it is answering there. An agent started from the chat goes on, and its result is on the board. The CLI may keep its own history of the session.
+- Chats are kept in the database until you delete them with the trash button in the list on the left. Stop the assistant first when it is answering there. An agent started from the chat goes on, and its result is on the board. The CLI may keep its own history of the session.
 - What it reads is sent to the provider of its agent, as in every step. It never sees the command and arguments of the AI agents.
 
 ## Permissions
