@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import { db, httpError } from './db.js';
 import { ASSISTANT_RULES, folderOf, guardMentions, lockAgent, prepareCli, toolList, unguard } from './assistant-cli.js';
-import { handleRpc } from './assistant-tools.js';
+import { handleRpc, localTime } from './assistant-tools.js';
 import { applyChanges, prepare } from './proposals.js';
 import { killRun, killTree, runCli } from './runner.js';
 import { getProject } from './settings.js';
@@ -39,13 +39,13 @@ export function listChats(projectId) {
   getProject(projectId);
   const run = runs.get(projectId);
   return {
-    chats: db.prepare('SELECT id, title, created_at FROM assistant_chats WHERE project_id=? ORDER BY id DESC').all(projectId),
+    chats: db.prepare('SELECT id, title, created_at, updated_at FROM assistant_chats WHERE project_id=? ORDER BY id DESC').all(projectId),
     running: run ? { chat_id: run.chatId, activity: run.activity } : null,
   };
 }
 export function getChat(id) {
   const chat = needChat(id);
-  return { id: chat.id, project_id: chat.project_id, title: chat.title, running: isRunning(chat), messages: listMessages(id) };
+  return { id: chat.id, project_id: chat.project_id, title: chat.title, created_at: chat.created_at, updated_at: chat.updated_at, running: isRunning(chat), messages: listMessages(id) };
 }
 /** Its messages go with it. An agent that was started from the chat goes on, but its result is told nowhere. */
 export function deleteChat(id) {
@@ -87,7 +87,7 @@ function conversation(messages) {
 }
 /** What a session does not know yet. last: the section with the message or the result */
 const turnPrompt = (project, task, results, last) => [
-  section('context', `Open project: ${project.id} "${project.name}"`, task && `Open task: "${task.title}" (task:${task.id}), in the column ${STEP_NAMES[task.step]}`),
+  section('context', `Now: ${localTime(new Date())}`, `Open project: ${project.id} "${project.name}"`, task && `Open task: "${task.title}" (task:${task.id}), in the column ${STEP_NAMES[task.step]}`),
   results,
   last,
 ].filter(Boolean).join('\n\n');

@@ -93,9 +93,9 @@ export const PROJECT_DOCUMENTS = { business: 'Business', architecture: 'Architec
 /** steps: { plan: { agent_id, prompt, rules, skills, built_in_skills }, coding: … }; assistant: { agent_id, prompt, rules, skills }; knowledge: the applied documents [{ kind, name, content, steps }] */
 const toProject = (p) => ({
   ...p,
-  steps: Object.fromEntries(db.prepare('SELECT step, agent_id, prompt, rules, skills, built_in_skills FROM project_steps WHERE project_id=?').all(p.id).map(({ step, ...row }) => [step, row])),
-  assistant: db.prepare('SELECT agent_id, prompt, rules, skills FROM project_assistant WHERE project_id=?').get(p.id),
-  knowledge: db.prepare('SELECT kind, name, content, steps FROM project_knowledge WHERE project_id=? AND content IS NOT NULL ORDER BY name').all(p.id).map((d) => ({ ...d, steps: JSON.parse(d.steps) })),
+  steps: Object.fromEntries(db.prepare('SELECT step, agent_id, prompt, rules, skills, built_in_skills, created_at, updated_at FROM project_steps WHERE project_id=?').all(p.id).map(({ step, ...row }) => [step, row])),
+  assistant: db.prepare('SELECT agent_id, prompt, rules, skills, created_at, updated_at FROM project_assistant WHERE project_id=?').get(p.id),
+  knowledge: db.prepare('SELECT kind, name, content, steps, created_at, updated_at FROM project_knowledge WHERE project_id=? AND content IS NOT NULL ORDER BY name').all(p.id).map((d) => ({ ...d, steps: JSON.parse(d.steps) })),
 });
 export const listProjects = () => db.prepare('SELECT * FROM projects ORDER BY id').all().map(toProject);
 export const getProject = (id) => toProject(need('projects', id, 'Project'));

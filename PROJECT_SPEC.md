@@ -472,7 +472,7 @@ Claude CLI chèn nội dung file vào phiên khi prompt có `@/đường/dẫn`,
 
 Antigravity để mô tả tham số công cụ trong file mà trợ lý không được đọc, nên prompt phải kèm mô tả đó.
 
-**Công cụ.** CLI gọi `/api/assistant/mcp` (JSON-RPC) với một mã ngẫu nhiên, chỉ có hiệu lực trong lượt chạy đó. Các công cụ: `list_projects`, `find_tasks`, `get_task`, `get_document`, `get_messages`, `get_project`, `get_knowledge`, `list_agents`, `propose_changes`. Không công cụ nào ghi lên bảng. Tìm kiếm bỏ qua hoa thường và dấu. Text dài hơn 40.000 ký tự được chia phần, có `next_offset`. Lệnh và tham số của agent không bao giờ được trả về.
+**Công cụ.** CLI gọi `/api/assistant/mcp` (JSON-RPC) với một mã ngẫu nhiên, chỉ có hiệu lực trong lượt chạy đó. Các công cụ: `list_projects`, `find_tasks`, `get_task`, `get_document`, `get_messages`, `get_project`, `get_knowledge`, `list_agents`, `propose_changes`. Không công cụ nào ghi lên bảng. Tìm kiếm bỏ qua hoa thường và dấu. Text dài hơn 40.000 ký tự được chia phần, có `next_offset`. Lệnh và tham số của agent không bao giờ được trả về. Mọi đối tượng trả về đều có `created_at` và `updated_at` theo giờ của máy; riêng tin nhắn chỉ kèm giờ tạo. Mỗi lượt, thẻ `context` cho trợ lý biết giờ hiện tại (`Now`), để hiểu "hôm nay", "tuần này".
 
 **API cho công cụ bên ngoài.** `/api/assistant/actions` dùng chung định nghĩa và code với công cụ của trợ lý: 8 truy vấn (mọi công cụ trên trừ `propose_changes`) và 9 loại thay đổi bên dưới, mỗi loại là một thao tác. Server kiểm tra `input` theo `input_schema`: thiếu trường, trường lạ, sai kiểu, sai giá trị đều trả 400. Project lấy từ `project_id` của lệnh gọi, rồi `input.project_id`, rồi project của `input.task_id`. Truy vấn trả lời ngay. Thay đổi không bao giờ được áp dụng qua API này: nó thành một cuộc chat mới tên `API: …` với đúng một đề xuất. Thay đổi không hợp lệ thì không tạo cuộc chat.
 
@@ -560,11 +560,14 @@ Task trong danh sách có dạng:
   "id": 7, "project_id": 1, "title": "Add login", "description": "",
   "step": "review", "position": 1,
   "state": "done", "verdict": "fail", "stale": 0, "agent_id": null,
+  "created_at": "2026-01-31 02:30:00", "updated_at": "2026-01-31 08:15:00",
   "actions": { "run": true, "reply": true, "stop": false, "next": null, "returnTo": ["plan", "coding"] }
 }
 ```
 
-`GET /api/tasks/:id` thêm `steps` (bốn bước kèm `result`, `run_count`, `agent_id`, `agent_name`), `documents` (mọi version: `id`, `step`, `version`, `content`, `verdict`, `author`, `created_at`) và `messages`. `agent_id` là agent riêng của task; `agent_name` là agent của lượt chạy gần nhất.
+`GET /api/tasks/:id` thêm `steps` (bốn bước kèm `result`, `run_count`, `agent_id`, `agent_name`, `created_at`, `updated_at`), `documents` (mọi version: `id`, `step`, `version`, `content`, `verdict`, `author`, `created_at`, `updated_at`) và `messages`. `agent_id` là agent riêng của task; `agent_name` là agent của lượt chạy gần nhất.
+
+Mọi đối tượng API trả về đều có `created_at` và `updated_at`, theo giờ UTC, dạng `YYYY-MM-DD HH:MM:SS`. Công cụ của trợ lý và `/api/assistant/actions` thì trả giờ của máy chạy server kèm độ lệch, ví dụ `2026-01-31T09:30:00+07:00`.
 
 ### WebSocket `/ws`
 
@@ -735,6 +738,11 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 
 Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ còn `skills` thì bỏ cột đó. Bảng `projects` cũ chưa có `rules`, bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final`, `document_id`, bảng `task_steps` cũ chưa có `seen_document_id`, `seen_message_id`, `return_sent`, `chat_state` thì được thêm cột. Project chưa có dòng trong `project_assistant` được thêm một dòng với agent mặc định. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
+Mọi bảng có `created_at` và `updated_at` (UTC). DB tạo trước khi có hai cột này không được nâng cấp: cần dùng thư mục dữ liệu mới. `updated_at` do trigger đặt (`TRACKED` trong `db.js`), nên code ghi dữ liệu không cần quan tâm:
+
+- Chỉ đổi khi giá trị của một cột được theo dõi thật sự khác. Lưu lại giá trị cũ, đổi thứ tự thẻ, phiên của CLI và kết quả kiểm tra agent không tính.
+- Thay đổi ở bảng con cập nhật cả bảng cha: `task_steps`, `documents` → `tasks`; `project_steps`, `project_assistant`, `project_knowledge` → `projects`; `assistant_messages` → `assistant_chats`.
+
 ````sql
 CREATE TABLE IF NOT EXISTS agents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -747,14 +755,18 @@ CREATE TABLE IF NOT EXISTS agents (
   auto_approve INTEGER NOT NULL DEFAULT 1,
   lean INTEGER NOT NULL DEFAULT 1,
   is_preferred INTEGER NOT NULL DEFAULT 0,
-  works INTEGER
+  works INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   path TEXT NOT NULL,
   prompt TEXT NOT NULL DEFAULT '',
-  rules TEXT NOT NULL DEFAULT ''
+  rules TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS project_steps (
   project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -765,6 +777,8 @@ CREATE TABLE IF NOT EXISTS project_steps (
   skills TEXT NOT NULL DEFAULT '',
   built_in_skills INTEGER NOT NULL DEFAULT 1,  -- 1: also send the built-in skills of this step
   rules_draft TEXT,  -- rules proposed by an agent and waiting for the user, NULL: none
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (project_id, step)
 );
 CREATE TABLE IF NOT EXISTS project_assistant (  -- the settings of the assistant, in the same form as those of a step
@@ -772,7 +786,9 @@ CREATE TABLE IF NOT EXISTS project_assistant (  -- the settings of the assistant
   agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
   prompt TEXT NOT NULL DEFAULT '',
   rules TEXT NOT NULL DEFAULT '',
-  skills TEXT NOT NULL DEFAULT ''
+  skills TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS project_knowledge (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -782,6 +798,8 @@ CREATE TABLE IF NOT EXISTS project_knowledge (
   content TEXT,  -- the version the steps receive, NULL: never applied
   draft TEXT,    -- written by an agent and waiting for the user, NULL: none
   steps TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (project_id, kind, name)
 );
 CREATE TABLE IF NOT EXISTS tasks (
@@ -790,7 +808,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   title TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   step TEXT NOT NULL DEFAULT 'plan' CHECK (step IN ('plan','coding','review','test','done')),
-  position REAL NOT NULL DEFAULT 0
+  position REAL NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS task_steps (
   task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -809,6 +829,8 @@ CREATE TABLE IF NOT EXISTS task_steps (
   seen_message_id INTEGER NOT NULL DEFAULT 0,
   return_sent INTEGER NOT NULL DEFAULT 0,  -- 1: the session has received the report of return_from
   chat_state TEXT,  -- the state from before a chat that was interrupted. An answer brings it back.
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (task_id, step)
 );
 CREATE TABLE IF NOT EXISTS documents (  -- every version of the documents; the latest one is also task_steps.result
@@ -820,6 +842,7 @@ CREATE TABLE IF NOT EXISTS documents (  -- every version of the documents; the l
   verdict TEXT CHECK (verdict IN ('pass','fail')),
   author TEXT NOT NULL CHECK (author IN ('agent','user')),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (task_id, step, version)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -832,7 +855,8 @@ CREATE TABLE IF NOT EXISTS messages (
   reply_to TEXT,
   final INTEGER NOT NULL DEFAULT 0,  -- 1: the question or result a run of the agent ended with. Its other messages belong to the log
   document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,  -- the version this message brought
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS assistant_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -840,7 +864,8 @@ CREATE TABLE IF NOT EXISTS assistant_chats (
   title TEXT NOT NULL,
   session_id TEXT,
   session_agent_id INTEGER,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS assistant_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -849,7 +874,8 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
   content TEXT NOT NULL DEFAULT '',
   changes TEXT,  -- proposal only: JSON list, see proposals.js
   state TEXT CHECK (state IN ('pending','applied','dismissed')),  -- proposal only
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_assistant_messages_chat ON assistant_messages(chat_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);

@@ -165,9 +165,9 @@ const kindOrder = Object.keys(KINDS);
 const listStored = (projectId) => db.prepare('SELECT * FROM project_knowledge WHERE project_id=? ORDER BY name').all(projectId).map(toDocument);
 /** The rules of the steps, in the same form as the stored documents. Their id is "rules-<step>". */
 const listRules = (projectId) => {
-  const rows = db.prepare('SELECT step, rules, rules_draft FROM project_steps WHERE project_id=?').all(projectId);
+  const rows = db.prepare('SELECT step, rules, rules_draft, created_at, updated_at FROM project_steps WHERE project_id=?').all(projectId);
   return STEPS.map((step) => rows.find((r) => r.step === step)).filter((r) => r && (r.rules || r.rules_draft !== null))
-    .map((r) => ({ id: `rules-${r.step}`, project_id: projectId, kind: 'rules', name: rulesName(r.step), content: r.rules || null, draft: r.rules_draft, steps: [r.step] }));
+    .map((r) => ({ id: `rules-${r.step}`, project_id: projectId, kind: 'rules', name: rulesName(r.step), content: r.rules || null, draft: r.rules_draft, steps: [r.step], created_at: r.created_at, updated_at: r.updated_at }));
 };
 const listDocuments = (projectId) => [...listStored(projectId), ...listRules(projectId)].sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind));
 /** The applied documents of one step, for its prompt. Its rules are sent as a setting of the step. */

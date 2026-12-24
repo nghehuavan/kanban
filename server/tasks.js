@@ -40,8 +40,8 @@ export const listTasks = (projectId) => db.prepare('SELECT * FROM tasks WHERE pr
 /** Everything the task panel needs */
 export function getTask(id) {
   const task = needTask(id);
-  const steps = findSteps(id).map(({ step, state, verdict, result, stale, run_count, agent_name, agent_id }) => ({ step, state, verdict, result, stale, run_count, agent_name, agent_id }));
-  const documents = db.prepare('SELECT id, step, version, content, verdict, author, created_at FROM documents WHERE task_id=? ORDER BY id').all(id);
+  const steps = findSteps(id).map(({ step, state, verdict, result, stale, run_count, agent_name, agent_id, created_at, updated_at }) => ({ step, state, verdict, result, stale, run_count, agent_name, agent_id, created_at, updated_at }));
+  const documents = db.prepare('SELECT id, step, version, content, verdict, author, created_at, updated_at FROM documents WHERE task_id=? ORDER BY id').all(id);
   return { ...summary(task), steps, documents, messages: db.prepare('SELECT * FROM messages WHERE task_id=? ORDER BY id').all(id).map(toMessage) };
 }
 /** Tell the page about a change and return the full task */

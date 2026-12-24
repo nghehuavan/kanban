@@ -7,7 +7,8 @@ import { getProject } from './settings.js';
 import { getTask } from './tasks.js';
 
 const USAGE = 'POST { "action": name, "input": fields of its input_schema, "project_id": the open project } to this address. '
-  + 'A query answers at once. A change only becomes a proposal, which the user applies or dismisses in the Assistant panel of the project; GET /api/assistant/chats/:chat_id shows its state.';
+  + 'A query answers at once. A change only becomes a proposal, which the user applies or dismisses in the Assistant panel of the project; GET /api/assistant/chats/:chat_id shows its state. '
+  + 'Queries give dates in the time of the server, with its offset from UTC.';
 
 const ACTIONS = new Map([
   ...QUERIES.map((action) => [action.name, { ...action, kind: 'query' }]),

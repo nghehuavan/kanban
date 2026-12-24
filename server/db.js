@@ -26,14 +26,18 @@ const SCHEMA = `
     auto_approve INTEGER NOT NULL DEFAULT 1,
     lean INTEGER NOT NULL DEFAULT 1,  -- 1: load no MCP servers and skills from the CLI's own settings, to save tokens
     is_preferred INTEGER NOT NULL DEFAULT 0,  -- 1: the default agent, chosen by the agent check
-    works INTEGER  -- result of the last check, NULL: not checked with these settings
+    works INTEGER,  -- result of the last check, NULL: not checked with these settings
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS projects (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     path TEXT NOT NULL,
     prompt TEXT NOT NULL DEFAULT '',
-    rules TEXT NOT NULL DEFAULT ''
+    rules TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS project_steps (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -44,6 +48,8 @@ const SCHEMA = `
     skills TEXT NOT NULL DEFAULT '',  -- sent to this step only
     built_in_skills INTEGER NOT NULL DEFAULT 1,  -- 1: also send the built-in skills of this step
     rules_draft TEXT,  -- rules proposed by an agent and waiting for the user, NULL: none
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (project_id, step)
   );
   CREATE TABLE IF NOT EXISTS project_assistant (  -- the settings of the assistant, in the same form as those of a step
@@ -51,7 +57,9 @@ const SCHEMA = `
     agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
     prompt TEXT NOT NULL DEFAULT '',
     rules TEXT NOT NULL DEFAULT '',
-    skills TEXT NOT NULL DEFAULT ''
+    skills TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS project_knowledge (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,6 +69,8 @@ const SCHEMA = `
     content TEXT,  -- the version the steps receive, NULL: never applied
     draft TEXT,    -- written by an agent and waiting for the user, NULL: none
     steps TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (project_id, kind, name)
   );
   CREATE TABLE IF NOT EXISTS tasks (
@@ -69,7 +79,9 @@ const SCHEMA = `
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     step TEXT NOT NULL DEFAULT 'plan' CHECK (step IN ('plan','coding','review','test','done')),
-    position REAL NOT NULL DEFAULT 0
+    position REAL NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS task_steps (
     task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -88,6 +100,8 @@ const SCHEMA = `
     seen_message_id INTEGER NOT NULL DEFAULT 0,
     return_sent INTEGER NOT NULL DEFAULT 0,  -- 1: the session has received the report of return_from
     chat_state TEXT,  -- the state from before a chat that was interrupted. An answer brings it back.
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (task_id, step)
   );
   CREATE TABLE IF NOT EXISTS documents (  -- every version of the documents; the latest one is also task_steps.result
@@ -99,6 +113,7 @@ const SCHEMA = `
     verdict TEXT CHECK (verdict IN ('pass','fail')),
     author TEXT NOT NULL CHECK (author IN ('agent','user')),
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (task_id, step, version)
   );
   CREATE TABLE IF NOT EXISTS messages (
@@ -111,7 +126,8 @@ const SCHEMA = `
     reply_to TEXT,
     final INTEGER NOT NULL DEFAULT 0,  -- 1: the question or result a run of the agent ended with. Its other messages belong to the log
     document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,  -- the version this message brought
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS assistant_chats (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,7 +135,8 @@ const SCHEMA = `
     title TEXT NOT NULL,
     session_id TEXT,
     session_agent_id INTEGER,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE TABLE IF NOT EXISTS assistant_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -128,12 +145,40 @@ const SCHEMA = `
     content TEXT NOT NULL DEFAULT '',
     changes TEXT,  -- proposal only: JSON list, see proposals.js
     state TEXT CHECK (state IN ('pending','applied','dismissed')),  -- proposal only
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_assistant_messages_chat ON assistant_messages(chat_id);
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
   CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, step);
 `;
+
+/**
+ * What counts as a change of a row and sets its updated_at. Columns only the server needs are not listed: sessions, positions, results of the agent check.
+ * A parent table is updated with it, so a task shows the last change of its steps, and a project that of its settings.
+ */
+const TRACKED = {
+  agents: { columns: ['name', 'type', 'command', 'model', 'effort', 'extra_args', 'auto_approve', 'lean'] },
+  projects: { columns: ['name', 'path', 'prompt', 'rules'] },
+  project_steps: { columns: ['agent_id', 'prompt', 'rules', 'skills', 'built_in_skills', 'rules_draft'], parent: 'projects', key: 'project_id' },
+  project_assistant: { columns: ['agent_id', 'prompt', 'rules', 'skills'], parent: 'projects', key: 'project_id' },
+  project_knowledge: { columns: ['name', 'content', 'draft', 'steps'], parent: 'projects', key: 'project_id' },
+  tasks: { columns: ['title', 'description', 'step'] },
+  task_steps: { columns: ['state', 'verdict', 'result', 'stale', 'run_count', 'agent_id'], parent: 'tasks', key: 'task_id' },
+  documents: { columns: ['content', 'verdict'], parent: 'tasks', key: 'task_id' },
+  messages: { columns: ['content', 'document_id', 'final'] },
+  assistant_chats: { columns: ['title'] },
+  assistant_messages: { columns: ['content', 'changes', 'state'], parent: 'assistant_chats', key: 'chat_id' },
+};
+/** Saving the same values again is no change */
+const TRIGGERS = Object.entries(TRACKED).map(([table, { columns, parent, key }]) => {
+  const touch = (row) => (parent ? `UPDATE ${parent} SET updated_at=datetime('now') WHERE id=${row}.${key};` : '');
+  const trigger = (event, when, body) => `CREATE TRIGGER IF NOT EXISTS ${table}_${event.split(' ')[0].toLowerCase()}d AFTER ${event} ON ${table} ${when} BEGIN ${body} END;`;
+  return [
+    trigger(`UPDATE OF ${columns}`, `WHEN ${columns.map((c) => `OLD.${c} IS NOT NEW.${c}`).join(' OR ')}`, `UPDATE ${table} SET updated_at=datetime('now') WHERE rowid=NEW.rowid; ${touch('NEW')}`),
+    ...(parent ? [trigger('INSERT', '', touch('NEW')), trigger('DELETE', '', touch('OLD'))] : []),
+  ].join('\n');
+}).join('\n');
 
 /** The agent to use until the user chooses one */
 export const DEFAULT_AGENT = 'SELECT id FROM agents ORDER BY is_preferred DESC, id LIMIT 1';
@@ -177,6 +222,7 @@ db.transaction(() => {
   const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agents'").get();
   db.exec(SCHEMA);
   updateColumns();
+  db.exec(TRIGGERS);
   // Model and effort are left to each CLI's own settings
   if (isNew) db.exec("INSERT INTO agents (name, type, command, auto_approve) VALUES ('claude_default', 'claude', 'claude', 1), ('agy_default', 'antigravity', 'agy', 1)");
   // Projects from before the assistant

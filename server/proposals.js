@@ -175,7 +175,7 @@ const TYPES = {
     },
     guard(input) {
       const task = getTask(input.task_id);
-      const { works, is_preferred: isPreferred, ...agent } = agentFor(task, input.step ?? task.step); // the result of a check changes nothing
+      const { works, is_preferred: isPreferred, created_at: createdAt, updated_at: updatedAt, ...agent } = agentFor(task, input.step ?? task.step); // the result of a check changes nothing
       return { ...situation(task), agent: fingerprint(agent) };
     },
     apply({ task_id: id, step, mode, message }, { step: current }) {
