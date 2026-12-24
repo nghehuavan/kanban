@@ -134,7 +134,8 @@ body { display: flex; height: 100vh; overflow: hidden; background: var(--surface
 .log-tool { font-family: var(--mono); font-size: 11px; opacity: .8; overflow-wrap: anywhere; }
 #log .streaming { opacity: .8; }
 .link-button { margin-left: 8px; color: inherit; cursor: pointer; text-decoration: underline; }
-#step-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.task-foot { display: flex; align-items: flex-end; gap: 6px; padding: 10px 16px; border-top: 1px solid var(--line); }
+#step-actions { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 .return-control { display: flex; gap: 4px; }
 #desc-box summary { cursor: pointer; font-size: 12px; color: var(--muted); }
 #desc-box .textarea { box-sizing: border-box; margin-top: 4px; max-height: 28vh; }

@@ -39,7 +39,6 @@
     <div id="task-dialog" role="dialog" aria-modal="true" aria-label="Task details" tabindex="-1">
       <div class="task-head">
         <input id="task-title" class="input title-input" aria-label="Task title" />
-        <button id="btn-task-del" class="button is-quiet is-del" title="Delete task" aria-label="Delete task"><span class="icon" data-icon="trash"></span></button>
         <button class="button is-quiet" data-close="task-panel" title="Close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
       </div>
       <div id="step-tabs" role="tablist" aria-label="Steps"></div>
@@ -73,7 +72,10 @@
         </div>
         <div id="drop-overlay" class="hidden">Drop files here</div>
       </div>
-      <div id="step-actions"></div>
+      <div class="task-foot">
+        <button id="btn-task-del" class="button is-small is-quiet is-del" title="Delete task" aria-label="Delete task"><span class="icon" data-icon="trash"></span></button>
+        <div id="step-actions"></div>
+      </div>
     </div>
   </div>
 
