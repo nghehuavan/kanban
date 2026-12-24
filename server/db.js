@@ -180,6 +180,9 @@ const TRIGGERS = Object.entries(TRACKED).map(([table, { columns, parent, key }])
   ].join('\n');
 }).join('\n');
 
+/** Not in SCHEMA: an older database gets this column from updateColumns(). Without the index, deleting a task reads all messages once per document. */
+const DOCUMENT_INDEX = 'CREATE INDEX IF NOT EXISTS idx_messages_document ON messages(document_id)';
+
 /** The agent to use until the user chooses one */
 export const DEFAULT_AGENT = 'SELECT id FROM agents ORDER BY is_preferred DESC, id LIMIT 1';
 
@@ -222,6 +225,7 @@ db.transaction(() => {
   const isNew = !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agents'").get();
   db.exec(SCHEMA);
   updateColumns();
+  db.exec(DOCUMENT_INDEX);
   db.exec(TRIGGERS);
   // Model and effort are left to each CLI's own settings
   if (isNew) db.exec("INSERT INTO agents (name, type, command, auto_approve) VALUES ('claude_default', 'claude', 'claude', 1), ('agy_default', 'antigravity', 'agy', 1)");

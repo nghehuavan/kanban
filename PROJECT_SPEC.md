@@ -337,7 +337,7 @@ Chỉ `plan.md` sửa được bằng tay. Khi lưu:
 3. Ở Review và Test: ghi tài liệu của các bước trước ra file. Sau đó, trong một transaction: xóa log và thông báo cũ (Run), lưu tin nhắn mới, tăng `run_count`, dựng prompt, đặt `state = running`, ghi tên agent.
 4. Chạy CLI với `cwd` là thư mục project.
 5. Phát sự kiện khi có chữ, lệnh gọi tool hoặc id phiên.
-6. Khi CLI kết thúc, `decideOutcome` chọn trạng thái, server lưu và phát sự kiện `finished`.
+6. Khi CLI kết thúc, `decideOutcome` chọn trạng thái, server lưu và phát sự kiện `finished`. DB tạm thời không ghi được (bị khóa, đầy ổ đĩa) thì tin nhắn và kết quả chờ trong bộ nhớ, server thử lại mỗi giây và task vẫn là `running`. Lỗi ghi khác chỉ làm bước đó thành `error`.
 
 ### Run và Reply
 
@@ -880,6 +880,7 @@ CREATE TABLE IF NOT EXISTS assistant_messages (
 CREATE INDEX IF NOT EXISTS idx_assistant_messages_chat ON assistant_messages(chat_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, step);
+CREATE INDEX IF NOT EXISTS idx_messages_document ON messages(document_id);  -- tạo sau khi thêm cột cho DB cũ
 ````
 
 ## Phụ lục B. `server/workflow.js`

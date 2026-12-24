@@ -179,7 +179,12 @@ export function runCli(agent, { prompt, sessionId, cwd, args: more }, hooks) {
   const handleLine = (line) => {
     const l = line.trim();
     if (!l) return;
-    try { parse(JSON.parse(l)); } catch { raw.push(l); } // not JSON, or not in the expected form
+    try {
+      parse(JSON.parse(l));
+    } catch (e) { // not JSON, or not in the expected form
+      if (e.code) console.error(e); // a hook failed, e.g. the database cannot be written
+      raw.push(l);
+    }
   };
 
   // setEncoding keeps multi-byte characters whole when they are split across chunks

@@ -13,7 +13,7 @@ import { runCli, killRun, killTree } from './runner.js';
  * An automatic mode only needs to listen to "finished" and call nextStep, returnStep and runStep.
  */
 export const events = new EventEmitter();
-const running = new Map(); // task id -> { child, stopped, messageId }
+const running = new Map(); // task id -> { child, stopped, messageId, unsaved }
 
 // ---------- Reading ----------
 const findTask = (id) => db.prepare('SELECT * FROM tasks WHERE id=?').get(id);
@@ -262,6 +262,26 @@ const markSeen = (taskId, step) => db.prepare(`UPDATE task_steps SET return_sent
   seen_document_id=COALESCE((SELECT MAX(id) FROM documents WHERE task_id=@taskId), 0),
   seen_message_id=COALESCE((SELECT MAX(id) FROM messages WHERE task_id=@taskId), 0) WHERE task_id=@taskId AND step=@step`).run({ taskId, step });
 
+const RETRY_DELAY = 1000;
+/** Errors that can pass by themselves: another program locks the database, or the disk is full */
+const isTemporary = (e) => /^SQLITE_(BUSY|LOCKED|FULL|IOERR)/.test(e.code);
+/** Store something of a run. While the database cannot be written it waits in run.unsaved, so nothing is lost and the order stays. */
+function save(run, action) {
+  run.unsaved.push(action);
+  if (run.unsaved.length === 1) flush(run);
+}
+function flush(run) {
+  while (run.unsaved.length) {
+    try {
+      run.unsaved[0]();
+    } catch (e) {
+      console.error(e);
+      if (isTemporary(e)) return void setTimeout(flush, RETRY_DELAY, run);
+    }
+    run.unsaved.shift();
+  }
+}
+
 /** prepare(agent) records the request and returns { isReply, isRerun, log, session }. session: { id, news } to continue one, otherwise empty. */
 function start(task, prepare) {
   const { id: taskId, step } = task;
@@ -282,37 +302,40 @@ function start(task, prepare) {
     setStep(taskId, step, { state: 'running', agent_name: agent.name });
     return { request: r, prompt: r.session ? buildReply(step, { ...r.session.news, isOutdated, needsPlan }) : newSessionPrompt(task, project, r) };
   })();
-  const run = { child: null, stopped: false, messageId: null };
+  const run = { child: null, stopped: false, messageId: null, unsaved: [] };
   running.set(taskId, run);
   let planMissing = needsPlan;
   const hooks = {
-    onSession: (id) => setStep(taskId, step, { session_id: id, session_agent_id: agent.id }),
+    onSession: (id) => save(run, () => setStep(taskId, step, { session_id: id, session_agent_id: agent.id })),
     onText: (text) => {
       const { plan, rest } = planMissing ? takePlan(text) : { plan: null, rest: text };
       if (plan) {
         planMissing = false;
-        savePlanFromCoding(taskId, plan, agent);
+        save(run, () => savePlanFromCoding(taskId, plan, agent));
       }
       const content = visibleText(rest);
-      if (content) run.messageId = addMessage(taskId, step, 'assistant', content);
+      if (content) save(run, () => { run.messageId = addMessage(taskId, step, 'assistant', content); });
     },
-    onTool: (description) => addMessage(taskId, step, 'tool', description),
+    onTool: (description) => save(run, () => addMessage(taskId, step, 'tool', description)),
     onDelta: (key, text) => events.emit('delta', { task_id: taskId, step, key, text: visibleText(text) }),
   };
   const launch = (text, sessionId) => {
     const { child, done } = runCli(agent, { prompt: text, sessionId, cwd: project.path }, hooks);
     run.child = child;
     done.then((output) => {
+      run.child = null; // it has ended, so Stop must not look for it any more
       // Antigravity does not say why it could not continue. The next message then starts a new session.
       const unusable = output.sessionLost || (agent.type === 'antigravity' && output.cliError && !output.texts.length);
       if (sessionId && unusable && !run.stopped) {
-        setStep(taskId, step, { session_id: null });
+        save(run, () => setStep(taskId, step, { session_id: null }));
         if (output.sessionLost) return launch(newSessionPrompt(task, project, request), null);
       }
-      running.delete(taskId);
       const outcome = decideOutcome({ step, stopped: run.stopped, isReply: request.isReply, hasDocument: !!findStep(taskId, step)?.result, ...output });
       if (outcome.state === 'done' && planMissing) outcome.note = [outcome.note, 'The agent gave no plan.md.'].filter(Boolean).join('\n');
       return finish(taskId, step, run, outcome);
+    }).catch((e) => {
+      console.error(e);
+      finish(taskId, step, run, { state: 'error', note: e.message });
     });
   };
   launch(prompt, request.session?.id ?? null);
@@ -340,32 +363,47 @@ function newSessionPrompt(task, project, { isReply, isRerun, isOutdated, needsPl
   });
 }
 
-function finish(taskId, step, run, { state, verdict, result, message, note }) {
+/** The task counts as running until its result is stored. A result that cannot be stored is an error of this task only. */
+function finish(taskId, step, run, outcome) {
+  save(run, () => {
+    try {
+      storeOutcome(taskId, step, run, outcome);
+    } catch (e) {
+      if (isTemporary(e)) throw e; // try again later
+      console.error(e);
+      outcome = { state: 'error', note: `The result could not be saved: ${e.message}` };
+      storeOutcome(taskId, step, run, outcome);
+    }
+  });
+  save(run, () => running.delete(taskId));
+  save(run, () => {
+    if (!findTask(taskId)) return; // deleted while running
+    changed(taskId);
+    const row = findStep(taskId, step);
+    events.emit('finished', { taskId, step, state: row.state, verdict: row.verdict, runCount: row.run_count, answered: outcome.state === 'answer' });
+  });
+}
+const storeOutcome = db.transaction((taskId, step, run, { state, verdict, result, message, note }) => {
   if (!findTask(taskId)) return; // deleted while running
   const answered = state === 'answer';
-  db.transaction(() => {
-    let documentId = null;
-    if (state === 'done') {
-      complete(taskId, step, verdict, result);
-      documentId = addDocument(taskId, step, result, verdict, 'agent');
-      closeMessage(taskId, step, run, message || (documentId ? '' : `${documentName(step)} is unchanged.`), documentId);
-    } else {
-      // The last document stays readable, but it does not unlock the task. After a chat, an answer gives the state from before it back,
-      // unless the agent was interrupted in a step that changes files.
-      const { chat_state: before } = findStep(taskId, step);
-      const halfDone = ['error', 'stopped'].includes(state) && ['coding', 'test'].includes(step);
-      setStep(taskId, step, answered ? { state: before, chat_state: null } : { state, chat_state: halfDone ? null : before });
-      // A stopped agent has not said anything final
-      if (answered) closeMessage(taskId, step, run, visibleText(message), null);
-      else if (state !== 'stopped') db.prepare('UPDATE messages SET final=1 WHERE id=?').run(run.messageId);
-    }
-    if (note) addMessage(taskId, step, state === 'error' ? 'error' : 'system', note);
-    if (state !== 'error' && state !== 'stopped') markSeen(taskId, step);
-  })();
-  changed(taskId);
-  const row = findStep(taskId, step);
-  events.emit('finished', { taskId, step, state: row.state, verdict: row.verdict, runCount: row.run_count, answered });
-}
+  let documentId = null;
+  if (state === 'done') {
+    complete(taskId, step, verdict, result);
+    documentId = addDocument(taskId, step, result, verdict, 'agent');
+    closeMessage(taskId, step, run, message || (documentId ? '' : `${documentName(step)} is unchanged.`), documentId);
+  } else {
+    // The last document stays readable, but it does not unlock the task. After a chat, an answer gives the state from before it back,
+    // unless the agent was interrupted in a step that changes files.
+    const { chat_state: before } = findStep(taskId, step);
+    const halfDone = ['error', 'stopped'].includes(state) && ['coding', 'test'].includes(step);
+    setStep(taskId, step, answered ? { state: before, chat_state: null } : { state, chat_state: halfDone ? null : before });
+    // A stopped agent has not said anything final
+    if (answered) closeMessage(taskId, step, run, visibleText(message), null);
+    else if (state !== 'stopped') db.prepare('UPDATE messages SET final=1 WHERE id=?').run(run.messageId);
+  }
+  if (note) addMessage(taskId, step, state === 'error' ? 'error' : 'system', note);
+  if (state !== 'error' && state !== 'stopped') markSeen(taskId, step);
+});
 /** The last message of a run becomes its reply in the chat, with the version it brought */
 function closeMessage(taskId, step, run, content, documentId) {
   const id = run.messageId ?? addMessage(taskId, step, 'assistant', content);
