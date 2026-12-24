@@ -39,7 +39,7 @@ The first time you open the board, it says `hi` to each CLI (this uses a few tok
 - The next agents receive the latest documents of the earlier steps, your attachments, and your messages that are newer than those documents.
 - **Send** continues the chat with the agent of the step in the same session, so it still knows the code it has read. Ask a question, and it only answers. Request a change, and it does the work and adds a new version of the document.
 - **Run again** starts a new session. The chat and the versions stay; the **Log**, with what the agent thinks and does on the way, starts over. Use it when a chat has become long, because a long session costs more tokens.
-- New sessions receive your messages. Press **Remove** on one to stop sending it.
+- New sessions receive your messages.
 - When you run Coding without a `plan.md`, its agent writes one for the Plan step first, then goes on without waiting for approval.
 - Drag a card inside its column to change the order, or to another column to move the task there. A running task cannot leave its column.
 
@@ -63,7 +63,7 @@ They are stored in the database with the task, not in the project folder. Coding
 | Skills | Guidelines you write for one step, as Markdown. An empty text sends nothing |
 | Built-in skills | General practices for each step, on by default. Turn them off for a step in its settings |
 | AI Agents | CLI, model, effort, command, extra arguments, permissions and token saving |
-| Project | Two tabs. **General**: folder, agent of each step, and a prompt and rules for every step. **Knowledge**: business, architecture and coding style, each with the steps that receive it. |
+| Project | Two tabs. **General**: folder, agent of each step and of the assistant, and a prompt and rules for every step. **Knowledge**: business, architecture and coding style, each with the steps that receive it. |
 | Step | The settings button of a column (Plan to Test): prompt, rules and skills of that step in the open project, and whether it uses the built-in skills. |
 | Task | Can use another agent for one of its steps: choose it next to **Run** |
 
@@ -100,6 +100,20 @@ An agent can also study the project folder and propose these texts:
 - A Claude agent gets only tools that read, whatever its permission setting, and cannot read `.env` files, keys, credentials and `secrets/`. For Antigravity both are only instructions.
 - A run ends when the server stops. Start it again; results that were already written are kept.
 
+## Assistant
+
+**Assistant**, next to **Research** in the header of the project and also in an open task, opens the assistant of the project. It reads the board for you, proposes changes, and coordinates the agents of the steps.
+
+- **Ask** about tasks, documents, chats, knowledge and settings, also of other projects: "Which tasks failed the review?", "Summarize the plan of the login task". While a task is open, "this task" is that task. Tasks in an answer are links.
+- **Change** the board: the assistant shows a proposal with the values before and after. Select what you want and press **Apply**. It can create, change, move and delete tasks, edit `plan.md`, and change the texts of a project, a step or its knowledge.
+- **Get work done**: it proposes one run at a time, e.g. "Move Login to Review and run it", with the agent and its instructions. The agent starts when you press **Run**. When it ends, the result comes back to the same chat: the assistant sums it up, passes on a question of the agent, and proposes the next step.
+- Nothing changes and no agent runs before you press the button. A proposal is refused when the task or value has changed since.
+- It does not see the source code. It answers from the documents of the steps, or proposes to ask the agent of a step.
+- After every run you approved, the assistant answers once by itself, which costs some tokens. It does not when you stopped the run.
+- Choose its agent (Claude or Antigravity) in **Settings** of the project, or with its own settings button, which also has its prompt, rules and skills. These three apply from the next new chat.
+- It only gets the tools of the board, whatever the permissions and extra arguments of its agent say: it cannot read or write files or run commands. Antigravity still has its own web search, which it is only told not to use, and loads the MCP servers you set up in it.
+- What it reads is sent to the provider of its agent, as in every step. It never sees the command and arguments of the AI agents.
+
 ## Permissions
 
 Agents run without a terminal, so the CLI cannot ask you for permission, and a reply in the board does not grant one. **Auto-approve permissions** on an agent is on by default for new agents:
@@ -118,7 +132,7 @@ Agents run without a terminal, so the CLI cannot ask you for permission, and a r
 
 ## Data
 
-Everything is in `data/`: `kanban.db` (SQLite) and `uploads/`. To move to another machine, stop the server and copy the folder.
+Everything is in `data/`: `kanban.db` (SQLite), `uploads/` and `assistant/` (the folders the assistant runs in). To move to another machine, stop the server and copy the folder.
 
 ## Saving tokens
 
@@ -137,6 +151,10 @@ server/knowledge.js  Project knowledge: runs the agent that studies a project, s
 server/tasks.js      Tasks: runs steps, stores their documents; emits "finished" after each run
 server/workflow.js   Pure rules: allowed actions, step rules, prompts, how a run ended
 server/skills/       Built-in skills, one Markdown file per step
+server/assistant.js  The assistant: chats, its runs, proposals and the results of the runs you approved
+server/assistant-cli.js    Its built-in rules, and how each CLI is limited to the tools of the board
+server/assistant-tools.js  The tools that read the board, served to the CLI as an MCP server
+server/proposals.js  The changes it may propose: checks, before and after, applying them
 server/runner.js     Starts the CLIs and parses their output
 server/agent-check.js  Finds the working CLIs and chooses the default agent
 server/files.js      Folder picker, @ suggestions, uploads
@@ -147,6 +165,7 @@ public/              Plain HTML, CSS and JS modules (no build step)
   js/task.js         Task dialog: chat, document versions, plan editor, message box
   js/projects.js     Project list and form with its knowledge, step settings, folder picker
   js/research.js     Research dialog of a project
+  js/assistant.js    The assistant panel and its proposals
   js/settings.js     AI Agents editor
   js/agent-check.js  Dialog that checks the agent CLIs
 test/                Tests, run with npm test

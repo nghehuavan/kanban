@@ -18,6 +18,7 @@ export async function selectProject(id) {
   $('#empty').classList.toggle('hidden', !!p);
   $('#board').classList.toggle('hidden', !p);
   $('#board-header').classList.toggle('hidden', !p);
+  document.dispatchEvent(new Event('project-changed'));
   if (!p) return;
   $('#project-name').textContent = p.name;
   $('#project-path').textContent = p.path;
@@ -31,9 +32,15 @@ export async function loadTasks() {
   renderBoard();
 }
 
+/** The choice of an AI agent */
+const agentSelect = (selected) => el('select', {},
+  S.agents.length ? [] : el('option', { value: '' }, 'Add one in AI Agents first'),
+  S.agents.map((a) => el('option', { value: a.id, selected: a.id === selected }, a.name)));
+
 /** The same form adds a project (no argument) or changes one */
 export function openProject(project) {
-  const p = project || { name: '', path: '', prompt: '', rules: '', knowledge: [], steps: Object.fromEntries(STEPS.map((s) => [s, { agent_id: (S.agents.find((a) => a.is_preferred) || S.agents[0])?.id }])) };
+  const usual = { agent_id: (S.agents.find((a) => a.is_preferred) || S.agents[0])?.id };
+  const p = project || { name: '', path: '', prompt: '', rules: '', knowledge: [], assistant: usual, steps: Object.fromEntries(STEPS.map((s) => [s, usual])) };
   const folder = el('input', { id: 'project-dir', class: 'input', value: p.path, placeholder: 'Full path of the folder' });
   const choose = el('button', { class: 'button', type: 'button', onclick: async () => {
     const dir = await chooseFolder(folder.value.trim());
@@ -41,22 +48,22 @@ export function openProject(project) {
     choose.focus();
   } }, 'Choose');
   const name = el('input', { value: p.name, placeholder: 'Defaults to folder name' });
-  const agents = Object.fromEntries(STEPS.map((step) => [step, el('select', {},
-    S.agents.length ? [] : el('option', { value: '' }, 'Add one in AI Agents first'),
-    S.agents.map((a) => el('option', { value: a.id, selected: a.id === p.steps[step].agent_id }, a.name)))]));
+  const agents = Object.fromEntries(STEPS.map((step) => [step, agentSelect(p.steps[step].agent_id)]));
+  const assistant = agentSelect(p.assistant.agent_id);
   const prompt = el('textarea', { rows: 5, placeholder: 'What every step should know about this project…' }, p.prompt);
   const rules = el('textarea', { rows: 5, placeholder: 'Rules every step must follow in this project…' }, p.rules);
   const knowledge = knowledgePane(p.knowledge);
   const body = () => ({
     path: folder.value.trim(), name: name.value.trim(), prompt: prompt.value.trim(), rules: rules.value.trim(), knowledge: knowledge.changes(),
     steps: Object.fromEntries(STEPS.map((step) => [step, { agent_id: Number(agents[step].value) || null }])),
+    assistant: { agent_id: Number(assistant.value) || null },
   });
   const save = el('button', { class: 'button is-link', type: 'submit', form: 'project-form' }, project ? 'Save' : 'Add project');
   const general = el('div', { class: 'form-stack' },
     el('div', { class: 'field' }, el('label', { class: 'label', for: 'project-dir' }, 'Project folder'), el('div', { class: 'path-row' }, folder, choose)),
     field('Project name', name),
-    el('fieldset', { class: 'step-agents' }, el('legend', { class: 'label' }, 'AI agent of each step'),
-      el('div', { class: 'form-grid' }, STEPS.map((s) => field(STEP_NAMES[s], agents[s]))),
+    el('fieldset', { class: 'step-agents' }, el('legend', { class: 'label' }, 'AI agents'),
+      el('div', { class: 'form-grid' }, STEPS.map((s) => field(STEP_NAMES[s], agents[s])), field('Assistant', assistant)),
       el('p', { class: 'help' }, 'A task can use another agent for one of its steps.')),
     field('Project prompt', prompt, { extra: el('p', { class: 'help' }, 'Sent to every step in this project. It wins over the rules and prompt of a step. Leave empty to send nothing.') }),
     field('Project rules', rules, { extra: el('p', { class: 'help' }, 'Sent to every step in this project. They win over the project prompt and everything set for a step, including its built-in rules. Leave empty to send nothing.') }));
@@ -111,6 +118,35 @@ export function openStep(project, step) {
   const initial = JSON.stringify(body());
   openModal(`${name} settings`, [form], [cancelButton(), save], { cls: 'is-wide', guard: () => JSON.stringify(body()) !== initial });
   prompt.focus();
+}
+/** The agent, prompt, rules and skills of the assistant */
+export function openAssistantSettings(project) {
+  const own = project.assistant;
+  const agent = agentSelect(own.agent_id);
+  const prompt = el('textarea', { rows: 5, placeholder: 'How the assistant should help in this project…' }, own.prompt);
+  const rules = el('textarea', { rows: 5, placeholder: 'Rules the assistant must follow…' }, own.rules);
+  const skills = skillsField(own.skills, { rows: 10, help: 'Sent only to the assistant of this project.' });
+  const builtIn = fold({ name: 'Built-in rules', iconName: 'info', count: '', open: false }, [el('p', { class: 'built-in-rules' }, S.assistantRules)]);
+  const body = () => ({ assistant: { agent_id: Number(agent.value) || null, prompt: prompt.value.trim(), rules: rules.value.trim(), skills: skills.value() } });
+  const save = el('button', { class: 'button is-link', type: 'submit', form: 'assistant-form' }, 'Save');
+  const form = el('form', { id: 'assistant-form', class: 'form-stack', novalidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    if (save.disabled) return;
+    withLoading(save, async () => {
+      await api('PUT', `/api/projects/${project.id}`, body());
+      await reload('projects');
+      if (form.isConnected) closeModal();
+      toast('Assistant settings saved', 'is-success');
+      document.dispatchEvent(new Event('settings-changed'));
+    }).catch(() => {}); // api() already showed the reason
+  } },
+    field('AI agent', agent, { extra: el('p', { class: 'help' }, 'It only gets the tools of the board, whatever the permissions and extra arguments of the agent say. It cannot read files or run commands.') }),
+    el('p', { class: 'help' }, 'Prompt, rules and skills apply from the next new chat.'),
+    field('Prompt', prompt), field('Rules', rules, { extra: el('p', { class: 'help' }, 'Added to the built-in rules, which win when they disagree.') }),
+    builtIn.node, skills.node);
+  const initial = JSON.stringify(body());
+  openModal('Assistant settings', [form], [cancelButton(), save], { cls: 'is-wide', guard: () => JSON.stringify(body()) !== initial });
+  agent.focus();
 }
 async function deleteProject(project) {
   if (!await askConfirm(`Delete "${project.name}" with all its tasks, results, messages and attachments? This cannot be undone. The folder on disk is not deleted. Type the project name to confirm.`, 'Delete project', project.name)) return;

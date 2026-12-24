@@ -8,8 +8,10 @@ let draft = null; // plan.md while it is being edited: { input, original, versio
 let seq = 0;
 const toggled = new Map(); // document id -> open or closed by the user
 export const isTaskOpen = () => !!task;
+export const openTaskId = () => task?.id ?? null;
 
-export async function openTask(id) {
+/** step: the tab to show. Without it: the current step. */
+export async function openTask(id, step) {
   if (!await leaveDraft()) return;
   const mine = ++seq;
   const loaded = await api('GET', `/api/tasks/${id}`);
@@ -19,7 +21,7 @@ export async function openTask(id) {
     toggled.clear();
   }
   task = loaded;
-  viewed = homeStep();
+  viewed = step || homeStep();
   $('#task-title').value = task.title;
   $('#task-desc').value = task.description;
   $('#desc-box').open = !task.messages.length;
@@ -47,6 +49,10 @@ async function refresh() {
   const loaded = await api('GET', `/api/tasks/${task.id}`);
   if (mine !== seq) return;
   const moved = loaded.step !== task.step;
+  // Changed elsewhere, e.g. by a proposal of the assistant. What the user is typing stays.
+  for (const [field, key] of [[$('#task-title'), 'title'], [$('#task-desc'), 'description']]) {
+    if (field !== document.activeElement && field.value.trim() === task[key]) field.value = loaded[key];
+  }
   task = loaded;
   if (moved && !draft) viewed = homeStep();
   render();
@@ -199,8 +205,7 @@ function renderMessage(m) {
     node.append(documentCard(doc));
   }
   if (m.role === 'user' || m.role === 'assistant') {
-    node.prepend(el('div', { class: 'msg-head' }, el('b', {}, m.role === 'user' ? 'You' : 'Agent'), new Date(`${m.created_at.replace(' ', 'T')}Z`).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }),
-      m.role === 'user' ? el('button', { class: 'link-button', title: 'Stop sending this message to new sessions', onclick: () => api('DELETE', `/api/tasks/${m.task_id}/messages/${m.id}`).catch(() => {}) }, 'Remove') : null));
+    node.prepend(el('div', { class: 'msg-head' }, el('b', {}, m.role === 'user' ? 'You' : 'Agent'), new Date(`${m.created_at.replace(' ', 'T')}Z`).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })));
   }
   return node;
 }
@@ -296,10 +301,6 @@ export function onEvent(type, payload) {
     if (payload.step !== viewed) return;
     live = '';
     addMessage(payload);
-  } else if (type === 'message_deleted') {
-    task.messages = task.messages.filter((m) => m.id !== payload.id);
-    $(`#chat [data-id="${payload.id}"]`)?.remove();
-    showCounts();
   } else if (type === 'log_cleared') {
     task.messages = task.messages.filter((m) => m.step !== payload.step || m.role === 'user' || m.final);
     if (payload.step === viewed && !isTyping()) showMessages(task.messages.filter((m) => m.step === viewed));

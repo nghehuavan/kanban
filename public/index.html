@@ -25,6 +25,7 @@
         <div id="project-path" class="muted"></div>
       </div>
       <div class="header-actions">
+        <button class="button is-quiet assistant-toggle" title="Ask about the board and get work done" aria-controls="assistant" aria-expanded="false"><span class="icon" data-icon="headset"></span><span>Assistant</span></button>
         <button id="btn-research" class="button is-quiet" title="Let an AI agent study this project"><span class="icon" data-icon="sparkles"></span><span>Research</span></button>
         <button id="btn-project-settings" class="button is-quiet" title="Project settings"><span class="icon" data-icon="settings"></span><span>Settings</span></button>
       </div>
@@ -39,6 +40,7 @@
     <div id="task-dialog" role="dialog" aria-modal="true" aria-label="Task details" tabindex="-1">
       <div class="task-head">
         <input id="task-title" class="input title-input" aria-label="Task title" />
+        <button class="button is-quiet assistant-toggle" title="Assistant" aria-label="Assistant" aria-controls="assistant" aria-expanded="false"><span class="icon" data-icon="headset"></span></button>
         <button class="button is-quiet" data-close="task-panel" title="Close" aria-label="Close"><span class="icon" data-icon="close"></span></button>
       </div>
       <div id="step-tabs" role="tablist" aria-label="Steps"></div>
@@ -74,6 +76,26 @@
       </div>
     </div>
   </div>
+
+  <!-- Assistant -->
+  <section id="assistant" class="hidden" role="dialog" aria-label="Assistant" tabindex="-1">
+    <header class="assistant-head">
+      <div class="assistant-title"><b>Assistant</b><span id="assistant-info" class="muted"></span></div>
+      <button id="assistant-new" class="button is-small is-quiet" type="button" title="New chat" aria-label="New chat"><span class="icon" data-icon="plus"></span></button>
+      <button id="assistant-settings" class="button is-small is-quiet" type="button" title="Assistant settings" aria-label="Assistant settings"><span class="icon" data-icon="settings"></span></button>
+      <button id="assistant-close" class="button is-small is-quiet" type="button" title="Close" aria-label="Close assistant"><span class="icon" data-icon="close"></span></button>
+    </header>
+    <div id="assistant-history" class="select is-small is-fullwidth"><select aria-label="Chats"></select></div>
+    <div id="assistant-chat" role="log" aria-label="Chat with the assistant"></div>
+    <div class="composer-box">
+      <textarea id="assistant-input" rows="2" aria-label="Message to the assistant" placeholder="Ask about the board, or say what should be done"></textarea>
+      <div class="composer-actions">
+        <span class="spacer"></span>
+        <button id="assistant-stop" class="button is-small is-danger is-outlined hidden" type="button"><span class="icon" data-icon="stop"></span><span>Stop</span></button>
+        <button id="assistant-send" class="button is-small is-link" type="button" title="Send (Ctrl/⌘ + Enter)" aria-label="Send to the assistant"><span class="icon" data-icon="send"></span></button>
+      </div>
+    </div>
+  </section>
 
   <!-- Shared modal -->
   <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">

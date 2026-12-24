@@ -6,7 +6,7 @@ import path from 'node:path';
 /** An error with the HTTP status the API should answer with */
 export const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-const DATA_DIR = path.resolve(process.env.KANBAN_DATA_DIR || 'data');
+export const DATA_DIR = path.resolve(process.env.KANBAN_DATA_DIR || 'data');
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
@@ -45,6 +45,13 @@ const SCHEMA = `
     built_in_skills INTEGER NOT NULL DEFAULT 1,  -- 1: also send the built-in skills of this step
     rules_draft TEXT,  -- rules proposed by an agent and waiting for the user, NULL: none
     PRIMARY KEY (project_id, step)
+  );
+  CREATE TABLE IF NOT EXISTS project_assistant (  -- the settings of the assistant, in the same form as those of a step
+    project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
+    prompt TEXT NOT NULL DEFAULT '',
+    rules TEXT NOT NULL DEFAULT '',
+    skills TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS project_knowledge (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -106,9 +113,30 @@ const SCHEMA = `
     document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,  -- the version this message brought
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   );
+  CREATE TABLE IF NOT EXISTS assistant_chats (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    session_id TEXT,
+    session_agent_id INTEGER,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS assistant_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id INTEGER NOT NULL REFERENCES assistant_chats(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('user','assistant','proposal','system','error')),
+    content TEXT NOT NULL DEFAULT '',
+    changes TEXT,  -- proposal only: JSON list, see proposals.js
+    state TEXT CHECK (state IN ('pending','applied','dismissed')),  -- proposal only
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_assistant_messages_chat ON assistant_messages(chat_id);
   CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
   CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, step);
 `;
+
+/** The agent to use until the user chooses one */
+export const DEFAULT_AGENT = 'SELECT id FROM agents ORDER BY is_preferred DESC, id LIMIT 1';
 
 /** CREATE TABLE IF NOT EXISTS does not change a table that is already there. */
 function updateColumns() {
@@ -151,6 +179,9 @@ db.transaction(() => {
   updateColumns();
   // Model and effort are left to each CLI's own settings
   if (isNew) db.exec("INSERT INTO agents (name, type, command, auto_approve) VALUES ('claude_default', 'claude', 'claude', 1), ('agy_default', 'antigravity', 'agy', 1)");
+  // Projects from before the assistant
+  db.exec(`INSERT INTO project_assistant (project_id, agent_id) SELECT p.id, a.id FROM projects p, (${DEFAULT_AGENT}) a
+    WHERE p.id NOT IN (SELECT project_id FROM project_assistant)`);
 })();
 
 /** A run cannot survive a restart. Call only once this process owns the port, so a second start changes nothing. */

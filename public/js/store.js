@@ -4,7 +4,7 @@ import { api, askConfirm } from './ui.js';
 export const STEPS = ['plan', 'coding', 'review', 'test'];
 export const STEP_NAMES = { plan: 'Plan', coding: 'Coding', review: 'Review', test: 'Test', done: 'Done' };
 
-export const S = { agents: [], projects: [], projectId: null, tasks: new Map(), home: '', stepRules: {}, builtInSkills: {}, researchPrompt: null, dev: false };
+export const S = { agents: [], projects: [], projectId: null, tasks: new Map(), home: '', stepRules: {}, assistantRules: '', builtInSkills: {}, researchPrompt: null, dev: false };
 const URLS = { agents: '/api/agents', projects: '/api/projects' };
 
 export async function reload(...keys) {

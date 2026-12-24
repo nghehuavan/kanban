@@ -32,6 +32,7 @@ const ICONS = {
   spark: '<path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4"/>',
   sparkles: '<path d="M10 4l1.8 5.2L17 11l-5.2 1.8L10 18l-1.8-5.2L3 11l5.2-1.8zM18.5 3v4M16.5 5h4M18.5 16v5M16 18.5h5"/>',
   orbit: '<circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-35 12 12)"/>',
+  headset: '<path d="M5 13v-1a7 7 0 0 1 14 0v1M19 18v1a2 2 0 0 1-2 2h-4"/><rect x="3" y="13" width="4" height="5.5" rx="1.5"/><rect x="17" y="13" width="4" height="5.5" rx="1.5"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
 };
 
@@ -150,6 +151,10 @@ export function md(text) {
     return mdBlocks(esc(b));
   }).join('');
 }
+
+/** In HTML from md(): [text](task:12) opens a task, [text](task:12/plan) one of its steps */
+export const taskLinks = (html) => html.replace(/\[((?:[^[\]\n]|\[[^[\]\n]*\])+)\]\(task:(\d+)(?:\/(plan|coding|review|test))?\)/g,
+  (all, text, id, step = '') => `<button class="link-button" type="button" data-task="${id}" data-step="${step}">${text}</button>`);
 
 /** Collapsible group: chevron, icon, name and count, with indented children. action: optional button beside the header */
 export function fold({ name, iconName, count, open, onToggle, action }, children) {

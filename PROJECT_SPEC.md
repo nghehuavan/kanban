@@ -32,7 +32,7 @@ AI Kanban là ứng dụng web chạy trên máy cá nhân. Mỗi task đi qua n
 
 Nguyên tắc thiết kế:
 
-- **Người dùng quyết định.** Không có gì tự chạy. Người dùng bấm để chạy một bước và bấm để chuyển bước.
+- **Người dùng quyết định.** Không có gì tự chạy. Người dùng bấm để chạy một bước và bấm để chuyển bước. Trợ lý chỉ đề xuất. Ngoại lệ duy nhất: khi một lần chạy đã duyệt từ chat kết thúc, trợ lý tự trả lời một lượt để báo kết quả.
 - **Luật nằm ở server.** Giao diện chỉ hiện những hành động mà server trả về trong `actions`.
 - **Mỗi bước để lại một tài liệu Markdown trong DB.** `plan.md`, `coding.md`, `review.md`, `test.md` nằm ở `task_steps.result` của task. Bước sau làm việc từ tài liệu của bước trước.
 - **Không cần build.** Frontend là HTML, CSS và ES module thuần.
@@ -68,6 +68,10 @@ server/
   tasks.js         Task: tạo, chuyển bước, chạy, chat, dừng, các version tài liệu của bước
   workflow.js      Hàm thuần: hành động được phép, rule của bước, prompt, cách lượt chạy kết thúc
   skills/          Skill có sẵn, mỗi bước một file Markdown
+  assistant.js     Trợ lý: cuộc chat, chạy CLI, đề xuất, nhận kết quả của lần chạy đã duyệt
+  assistant-cli.js   Rule có sẵn của trợ lý, và cách giới hạn từng CLI vào công cụ của bảng
+  assistant-tools.js Công cụ đọc bảng, phục vụ CLI theo giao thức MCP
+  proposals.js     Các loại thay đổi được đề xuất: kiểm tra, trước và sau, áp dụng
   runner.js        Chạy CLI và đọc stream JSON
   files.js         Duyệt thư mục, gợi ý file, upload
 public/
@@ -78,10 +82,11 @@ public/
   js/task.js           Dialog chi tiết task: khung chat, các version tài liệu, sửa plan, ô nhập
   js/projects.js       Danh sách và form project, form của bước, bộ chọn thư mục
   js/research.js       Hộp thoại Research của project
+  js/assistant.js      Khung chat của trợ lý và thẻ đề xuất
   js/settings.js       Trình sửa AI agent
-test/                  Test: chuyển dữ liệu cũ, luật và prompt, chạy bước và chat
+test/                  Test của trợ lý: cài đặt, công cụ, chat, đề xuất, điều phối, link task
 test-support/          CLI giả và thư mục tạm cho test. Nằm ngoài test/, vì node --test chạy mọi file trong test/
-data/                  kanban.db, uploads/ (không commit)
+data/                  kanban.db, uploads/, assistant/ (không commit)
 ```
 
 `.gitignore` gồm `node_modules/`, `data/`, `.DS_Store`.
@@ -94,6 +99,7 @@ data/                  kanban.db, uploads/ (không commit)
 | **Skill** | Theo hướng dẫn nào? | Hướng dẫn Markdown: có sẵn cho từng bước, hoặc do người dùng viết cho một bước |
 | **Bước** | Được làm gì, trả về gì? | Rule cố định trong mã; mỗi project thêm được prompt, rule và skill riêng |
 | **Project** | Làm ở đâu, mỗi bước dùng gì? | Thư mục, prompt, rule và kiến thức chung; mỗi bước một agent |
+| **Trợ lý** | Hỏi, sửa và giao việc bằng chat | Mỗi project một trợ lý, có agent, prompt, rule và skill riêng |
 | **Task** | Làm việc gì? | Tiêu đề, mô tả; đổi được agent cho từng bước |
 
 ```
@@ -110,7 +116,7 @@ Ràng buộc khi xóa:
 
 | Xóa | Kết quả |
 | --- | --- |
-| Agent đang là mặc định của một bước trong project | Từ chối, nêu tên các project |
+| Agent đang là mặc định của một bước, hoặc của trợ lý, trong project | Từ chối, nêu tên các project |
 | Agent chỉ được task chọn riêng | Được xóa. Task quay về agent của project |
 | Project | Phải gõ đúng tên project để xác nhận. Xóa mọi task cùng kết quả, tin nhắn và file đính kèm, dừng agent đang chạy. Thư mục mã nguồn trên đĩa giữ nguyên |
 | Task | Xóa cả kết quả, tin nhắn và file đính kèm |
@@ -313,7 +319,7 @@ Chỉ `plan.md` sửa được bằng tay. Khi lưu:
 
 ### Tin nhắn
 
-`role`: `user`, `assistant`, `tool`, `system`, `error`. Tin nhắn `user` được giữ khi chạy lại và gửi tới các phiên mới. Bước sau không nhận tin của bước trước cũ hơn version mới nhất của bước đó, vì version ấy đã bao gồm chúng; file đính kèm vẫn được gửi. Tin nhắn `assistant` cuối cùng của mỗi lượt có `final = 1` và cũng được giữ; lượt bị dừng thì không có. Tin có tài liệu cũng có `final = 1`. Các loại khác bị xóa khi bước chạy lại. Người dùng xóa được tin nhắn của mình khi agent không chạy.
+`role`: `user`, `assistant`, `tool`, `system`, `error`. Tin nhắn `user` được giữ khi chạy lại và gửi tới các phiên mới. Bước sau không nhận tin của bước trước cũ hơn version mới nhất của bước đó, vì version ấy đã bao gồm chúng; file đính kèm vẫn được gửi. Tin nhắn `assistant` cuối cùng của mỗi lượt có `final = 1` và cũng được giữ; lượt bị dừng thì không có. Tin có tài liệu cũng có `final = 1`. Các loại khác bị xóa khi bước chạy lại.
 
 `reply_to` lưu câu hỏi mà tin nhắn trả lời khi bước đang `waiting`, để lượt chạy sau vẫn hiểu câu trả lời.
 
@@ -444,6 +450,33 @@ Gợi ý của tool lấy từ trường đầu tiên có giá trị trong `comm
 
 Để thêm CLI thứ ba: thêm loại vào CHECK của bảng `agents`, `NAME_PREFIX` ở server, `CLI_NAMES` và `DEFAULT_COMMANDS` ở form, nhánh trong `buildCommand`, một parser, và nguồn danh sách model.
 
+### Trợ lý
+
+Trợ lý đọc bảng, đề xuất thay đổi và đề xuất chạy agent của các bước. Nó không đọc source code.
+
+**Cài đặt** nằm ở `project_assistant`: agent, prompt, rule, skill. Prompt của phiên mới gồm rule có sẵn, danh sách công cụ (chỉ Antigravity), rule và prompt của project, rule, prompt và skill của trợ lý, hội thoại cũ nếu có (tối đa 20.000 ký tự cuối), ngữ cảnh, rồi tin nhắn. Phiên tiếp tục chỉ nhận ngữ cảnh, kết quả của 5 đề xuất gần nhất và tin nhắn. Đổi agent hoặc mất phiên thì mở phiên mới.
+
+**Giới hạn quyền.** Trợ lý chạy trong `data/assistant/<id project>`, bỏ qua `auto_approve` và `extra_args` của agent:
+
+| | Claude | Antigravity |
+| --- | --- | --- |
+| Công cụ trên máy | `--tools ""` | `--settings` với `permissions.deny`: `read_file(*)`, `write_file(*)`, `command(*)`, `read_url(*)`, `execute_url(*)` |
+| Công cụ của bảng | `--mcp-config`, `--allowedTools mcp__board` | `.agents/mcp_config.json` (quyền `0600`, xóa sau mỗi lượt), `permissions.allow`: `mcp(board/*)` |
+
+Claude CLI chèn nội dung file vào phiên khi prompt có `@/đường/dẫn`, kể cả với `--tools ""`. Vì vậy server thêm ký tự `U+2060` sau mỗi `@` trong prompt của trợ lý, và gỡ ra khỏi những gì trợ lý trả về.
+
+Antigravity để mô tả tham số công cụ trong file mà trợ lý không được đọc, nên prompt phải kèm mô tả đó.
+
+**Công cụ.** CLI gọi `/api/assistant/mcp` (JSON-RPC) với một mã ngẫu nhiên, chỉ có hiệu lực trong lượt chạy đó. Các công cụ: `list_projects`, `find_tasks`, `get_task`, `get_document`, `get_messages`, `get_project`, `get_knowledge`, `list_agents`, `propose_changes`. Không công cụ nào ghi lên bảng. Tìm kiếm bỏ qua hoa thường và dấu. Text dài hơn 40.000 ký tự được chia phần, có `next_offset`. Lệnh và tham số của agent không bao giờ được trả về.
+
+**Đề xuất** là một tin nhắn `proposal` với danh sách thay đổi: `create_task`, `update_task`, `edit_plan`, `move_task`, `update_project`, `update_step`, `update_knowledge`, `delete_task`, `run_step`.
+
+- Server kiểm tra ngay lúc đề xuất và lưu giá trị trước, sau, cùng những gì phải còn nguyên lúc áp dụng (`guard`). Khác đi thì dòng đó báo `Changed since this was proposed`.
+- Áp dụng bằng chính các hàm mà giao diện dùng. Một dòng lỗi không chặn các dòng khác. Mỗi đề xuất chỉ quyết định được một lần.
+- `run_step` luôn đứng một mình. `delete_task` chỉ đi với `delete_task`. Không đề xuất được việc đổi thư mục, agent, hay cài đặt của trợ lý.
+
+**Điều phối.** `run_step` chuyển task sang bước cần chạy nếu cần rồi chạy, hoặc nhắn cho agent của bước hiện tại. Khi sự kiện `finished` của lần chạy đó tới, server lưu `outcome`, thêm một tin `system` và gọi trợ lý một lượt với `run_result`. Trợ lý đang bận thì kết quả chờ. Người dùng dừng agent hoặc xóa task thì chỉ có tin `system`. Lần chạy bấm trên bảng không gọi trợ lý.
+
 ### Khởi động lại
 
 Sau khi chiếm được cổng, server chuyển mọi bước `running` thành `error` với tin nhắn `Interrupted by a server shutdown`. Phải làm sau khi chiếm cổng, để lần khởi động thứ hai do nhầm lẫn không phá lượt chạy của tiến trình đầu. Khi nhận SIGINT hoặc SIGTERM, server dừng mọi agent rồi thoát.
@@ -469,7 +502,14 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `PUT /api/projects/:id/knowledge/:documentId` | `{ content, steps }`. Áp dụng tài liệu |
 | `DELETE /api/projects/:id/knowledge/:documentId/draft` | Bỏ bản nháp |
 | `GET /api/models/:type` | Danh sách model `[{ id, label }]` |
-| `GET /api/meta` | `{ home, step_rules, built_in_skills, research_prompt, dev }` |
+| `GET /api/meta` | `{ home, step_rules, built_in_skills, research_prompt, assistant_rules, dev }` |
+| `GET /api/projects/:id/assistant` | `{ chats, running }`. `running`: `{ chat_id, activity }` hoặc `null` |
+| `POST /api/projects/:id/assistant/messages` | `{ content, chat_id?, task_id? }`. Thiếu `chat_id` thì mở cuộc chat mới. Trả về cuộc chat |
+| `POST /api/projects/:id/assistant/stop` | Dừng trợ lý |
+| `GET /api/assistant/chats/:id` | `{ id, project_id, title, running, messages }` |
+| `POST /api/assistant/proposals/:id/apply` | `{ indexes }`: các dòng được chọn. Trả về tin nhắn đề xuất |
+| `POST /api/assistant/proposals/:id/dismiss` | Bỏ đề xuất |
+| `POST /api/assistant/mcp` | Chỉ dành cho CLI của trợ lý, cần mã của lượt đang chạy |
 | `GET /api/fs/list?path=&hidden=1` | `{ path, parent, drives, dirs }` |
 | `GET /api/projects/:id/files?q=` | Gợi ý file |
 | `GET /api/projects/:id/tasks` | Danh sách task |
@@ -483,7 +523,6 @@ Lỗi trả về `{ "error": "..." }` với mã 400 (dữ liệu sai), 403 (khá
 | `POST /api/tasks/:id/next` | `{ step, to?, position? }`. Thiếu `to` thì sang bước kế tiếp, chỉ khi bước đã đạt |
 | `POST /api/tasks/:id/return` | `{ step, to, position?, content?, attachments? }` |
 | `POST /api/tasks/:id/stop` | Dừng agent |
-| `DELETE /api/tasks/:id/messages/:messageId` | Xóa tin nhắn của người dùng |
 | `POST /api/tasks/:id/uploads` | Multipart, trường `files`, tối đa 20 file, mỗi file 50 MB |
 
 `PUT` chỉ đổi trường có trong body. Ví dụ tạo project:
@@ -526,10 +565,10 @@ Server gửi `{ type, payload }` tới mọi client. Client không gửi gì.
 | `task` | Tóm tắt task như trên |
 | `task_deleted` | `{ id }` |
 | `message` | Tin nhắn đầy đủ |
-| `message_deleted` | `{ task_id, id }` |
 | `log_cleared` | `{ task_id, step }` |
 | `delta` | `{ task_id, step, key, text }`; `text` là toàn bộ đoạn tới lúc này, không phải phần thêm |
 | `knowledge` | `{ project_id, run }` |
+| `assistant` | `{ project_id, chat_id, running, activity?, delta?, message? }` |
 
 Mất kết nối thì client thử lại sau 1,5 giây, rồi tải lại danh sách task và task đang mở.
 
@@ -539,7 +578,7 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 ```
 ┌──────────┬──────────────────────────────────────────────────────┐
-│ AI Kanban│ Tên project   /duong/dan          Research  Settings │
+│ AI Kanban│ Tên project   /duong/dan Assistant  Research  Settings│
 │ PROJECTS ├──────────┬──────────┬──────────┬──────────┬──────────┤
 │  Shop    │ Plan  +  │ Coding   │ Review   │ Test     │ Done     │
 │  Blog    │ agent    │ agent    │ agent    │ agent    │          │
@@ -568,9 +607,11 @@ Một trang, nền tối, cỡ chữ 13px, màu nhấn `hsl(215, 90%, 56%)`, ico
 
 **Hộp thoại Research** mở bằng nút có icon và chữ `Research`, nằm ngay trước nút Settings trên đầu project. Có năm tab, mỗi tab là một phần riêng: Project (Business, Architecture, Coding Style), Plan, Coding, Review, Test (Rules, Skills). Dưới dãy tab là hai cột cuộn riêng: bên trái là phần thiết lập, nút **Research** và **Stop** luôn ở đáy cột; bên phải là tiến trình và kết quả research (lưu ở `draft`). Dưới 900px, hai cột xếp thành một. Mỗi tab có ô chọn nội dung (ghi rõ tạo ra tài liệu gì), agent (mặc định là agent của bước), prompt (điền sẵn: tìm và đọc các file `.md` ở thư mục gốc, đi theo luồng trong đó rồi đối chiếu với code, kèm trọng tâm của từng phần; nếu phần đó đã chạy thì hiện prompt của lần chạy gần nhất), prompt có sẵn (chỉ đọc, thu gọn, thay đổi theo các ô đang chọn), nút **Research**, tiến trình và danh sách kết quả riêng. Tab hiện số kết quả, và icon quay khi phần đó đang chạy; mỗi kết quả sửa được, chọn được bước nhận, và có nút **Apply** và nút xóa ngay trên dòng tên. Apply đưa nội dung vào Knowledge của project (rule thì vào ô Rules của bước), hỏi lại khi thay bản đang dùng, rồi kết quả biến mất khỏi hộp thoại. Chân hộp thoại có **Clean <phần> results**, chỉ tác động lên tab đang mở và luôn hỏi lại. Đóng khi còn thay đổi chưa áp dụng thì hỏi lại.
 
-**Form project** có hai tab, dùng chung một nút Save. Tab **Knowledge**: ba ô Business, Architecture, Coding Style, mỗi ô có số token ước tính và các bước nhận; bên dưới là các skill đã áp dụng từ Research (**Skill guides**), nếu có. Tab **General**: thư mục và nút Choose, tên, bốn ô chọn agent, prompt, rule.
+**Form project** có hai tab, dùng chung một nút Save. Tab **Knowledge**: ba ô Business, Architecture, Coding Style, mỗi ô có số token ước tính và các bước nhận; bên dưới là các skill đã áp dụng từ Research (**Skill guides**), nếu có. Tab **General**: thư mục và nút Choose, tên, năm ô chọn agent (bốn bước và trợ lý), prompt, rule.
 
 **Form của bước:** prompt, rule, rule cố định (chỉ đọc, thu gọn), ô nhập skill của bước đó, công tắc **Use built-in skills** và nội dung skill có sẵn (chỉ đọc, thu gọn).
+
+**Trợ lý:** nút có icon tai nghe và chữ `Assistant`, cùng kiểu và nằm ngay trước nút Research. Dialog task che nút này, nên trên đầu dialog có thêm một nút chỉ có icon. Bấm lần nữa thì đóng khung. Nút có chấm báo khi có tin mới mà khung đang đóng. Khung mở ngay dưới đầu project, sát bên phải, rộng 400px, nằm trên dialog task và dưới các hộp thoại khác; dưới 700px thì phủ cả trang, từ 1100px thì dialog task dịch sang trái để nằm cạnh. Đầu khung có tên project, tên agent, nút chat mới, nút cài đặt, và danh sách chat cũ. Thẻ đề xuất có ô chọn từng dòng khi có nhiều dòng, phần trước và sau, nút **Dismiss** và **Apply**, **Delete** hoặc **Run**. Xóa thì hỏi thêm một lần. Chạy thì hỏi khi project đang có agent khác chạy. Link `[chữ](task:12/plan)` trong câu trả lời mở task ở đúng bước, và chuyển project nếu cần. **Form của trợ lý:** agent, prompt, rule, rule có sẵn (chỉ đọc), skill.
 
 **Chung:** Esc đóng lớp trên cùng trước. Nút bị khóa khi đang gọi API. `api()` tự hiện lỗi bằng toast. Dưới 700px, form chuyển thành một cột.
 
@@ -583,6 +624,7 @@ Phải giữ:
 - File đính kèm phục vụ với `Content-Security-Policy: sandbox` và `X-Content-Type-Options: nosniff`.
 - Chỉ nhận đường dẫn đính kèm nằm trong thư mục upload. Tên file được làm sạch và thêm tiền tố ngẫu nhiên.
 - Escape HTML trước khi dựng Markdown.
+- Trợ lý chỉ có công cụ của bảng, và chỉ người dùng áp dụng được đề xuất của nó.
 - Mọi giá trị trong SQL dùng tham số. Tên bảng chỉ lấy từ hằng số trong mã.
 
 Giới hạn:
@@ -590,6 +632,7 @@ Giới hạn:
 - "Do not change any file" ở Plan và Review là chỉ dẫn, không phải khóa kỹ thuật.
 - Các task cùng project dùng chung thư mục. Review có thể thấy thay đổi chưa commit của task khác.
 - Danh sách file nhạy cảm chỉ áp dụng cho gợi ý `@`. Nó không ngăn CLI đọc các file đó.
+- Với trợ lý chạy Antigravity, công cụ tìm kiếm web và các MCP server người dùng đã cài vẫn còn. Việc không dùng chúng chỉ là chỉ dẫn.
 - Agent kế thừa biến môi trường của server.
 - Tiêu chí nghiệm thu về giao diện chưa có test tự động trong repo.
 
@@ -658,6 +701,15 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 - [ ] Lệnh CLI không tồn tại cho thông báo dễ hiểu.
 - [ ] Tắt server giữa chừng rồi mở lại: bước đang chạy thành Error.
 
+**Trợ lý**
+
+- [ ] Claude và Antigravity đều đọc được bảng, và không đọc, ghi file hay chạy lệnh được, kể cả khi agent bật auto-approve.
+- [ ] Đề xuất chưa áp dụng thì bảng không đổi và không agent nào chạy, kể cả khi mô tả task yêu cầu điều đó.
+- [ ] Giá trị đã đổi sau khi đề xuất thì không bị ghi đè. Bấm Apply hai lần chỉ áp dụng một lần.
+- [ ] Một lần duyệt chạy đúng một lượt. Kết quả quay lại đúng cuộc chat, và bước kế tiếp chờ duyệt.
+- [ ] Lần chạy bấm trên bảng không gọi trợ lý.
+- [ ] Tắt server khi lần chạy chưa xong: mở lại thì chat ghi là bị ngắt, và không có gì tự chạy.
+
 **Bảo mật**
 
 - [ ] Request có `Origin` hoặc `Host` lạ trả 403, cả HTTP và WebSocket.
@@ -668,7 +720,7 @@ Chỗ nên đổi khi làm bản riêng: tên ứng dụng và màu, rule của 
 
 ## Phụ lục A. Schema SQLite
 
-Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ còn `skills` thì bỏ cột đó. Bảng `projects` cũ chưa có `rules`, bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final`, `document_id`, bảng `task_steps` cũ chưa có `seen_document_id`, `seen_message_id`, `return_sent`, `chat_state` thì được thêm cột. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
+Bật `journal_mode = WAL` và `foreign_keys = ON`. Tạo bảng và thêm dữ liệu ban đầu trong cùng một transaction. Bảng `projects` cũ còn `skills` thì bỏ cột đó. Bảng `projects` cũ chưa có `rules`, bảng `project_steps` cũ chưa có `prompt`, `rules`, `skills`, `rules_draft`, `built_in_skills`, bảng `agents` cũ chưa có `lean`, `is_preferred`, `works`, bảng `messages` cũ chưa có `final`, `document_id`, bảng `task_steps` cũ chưa có `seen_document_id`, `seen_message_id`, `return_sent`, `chat_state` thì được thêm cột. Project chưa có dòng trong `project_assistant` được thêm một dòng với agent mặc định. Chỉ thêm hai agent mẫu khi bảng `agents` chưa tồn tại lúc khởi động.
 
 ````sql
 CREATE TABLE IF NOT EXISTS agents (
@@ -701,6 +753,13 @@ CREATE TABLE IF NOT EXISTS project_steps (
   built_in_skills INTEGER NOT NULL DEFAULT 1,  -- 1: also send the built-in skills of this step
   rules_draft TEXT,  -- rules proposed by an agent and waiting for the user, NULL: none
   PRIMARY KEY (project_id, step)
+);
+CREATE TABLE IF NOT EXISTS project_assistant (  -- the settings of the assistant, in the same form as those of a step
+  project_id INTEGER PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT,
+  prompt TEXT NOT NULL DEFAULT '',
+  rules TEXT NOT NULL DEFAULT '',
+  skills TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS project_knowledge (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -762,6 +821,24 @@ CREATE TABLE IF NOT EXISTS messages (
   document_id INTEGER REFERENCES documents(id) ON DELETE SET NULL,  -- the version this message brought
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS assistant_chats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  session_id TEXT,
+  session_agent_id INTEGER,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS assistant_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL REFERENCES assistant_chats(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('user','assistant','proposal','system','error')),
+  content TEXT NOT NULL DEFAULT '',
+  changes TEXT,  -- proposal only: JSON list, see proposals.js
+  state TEXT CHECK (state IN ('pending','applied','dismissed')),  -- proposal only
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_assistant_messages_chat ON assistant_messages(chat_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id);
 CREATE INDEX IF NOT EXISTS idx_messages_task ON messages(task_id, step);
 ````

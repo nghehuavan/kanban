@@ -1,7 +1,7 @@
 // Settings: AI agents and projects
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { db, httpError } from './db.js';
+import { DEFAULT_AGENT, db, httpError } from './db.js';
 import { check, lastResult } from './agent-check.js';
 import { isDirectory } from './files.js';
 import { STEPS, STEP_NAMES } from './workflow.js';
@@ -60,7 +60,8 @@ export async function testSettings(body, options) {
   return known ? check(a, options) : { skipped: true };
 }
 export function deleteAgent(id) {
-  const users = db.prepare('SELECT DISTINCT p.name FROM project_steps ps JOIN projects p ON p.id = ps.project_id WHERE ps.agent_id=? ORDER BY p.name').pluck().all(id);
+  const users = db.prepare(`SELECT p.name FROM projects p WHERE @id IN (SELECT agent_id FROM project_steps WHERE project_id=p.id)
+    OR @id IN (SELECT agent_id FROM project_assistant WHERE project_id=p.id) ORDER BY p.name`).pluck().all({ id });
   if (users.length) throw httpError(400, `This AI agent is used by ${users.map((n) => `"${n}"`).join(', ')}. Choose another one there first.`);
   db.prepare('DELETE FROM agents WHERE id=?').run(id);
 }
@@ -89,10 +90,11 @@ export function listModels(type) {
 // ---------- Projects ----------
 /** The documents every project can have, with their names. Skill guides are named one by one. */
 export const PROJECT_DOCUMENTS = { business: 'Business', architecture: 'Architecture', coding_style: 'Coding Style' };
-/** steps: { plan: { agent_id, prompt, rules, skills, built_in_skills }, coding: … }; knowledge: the applied documents [{ kind, name, content, steps }] */
+/** steps: { plan: { agent_id, prompt, rules, skills, built_in_skills }, coding: … }; assistant: { agent_id, prompt, rules, skills }; knowledge: the applied documents [{ kind, name, content, steps }] */
 const toProject = (p) => ({
   ...p,
   steps: Object.fromEntries(db.prepare('SELECT step, agent_id, prompt, rules, skills, built_in_skills FROM project_steps WHERE project_id=?').all(p.id).map(({ step, ...row }) => [step, row])),
+  assistant: db.prepare('SELECT agent_id, prompt, rules, skills FROM project_assistant WHERE project_id=?').get(p.id),
   knowledge: db.prepare('SELECT kind, name, content, steps FROM project_knowledge WHERE project_id=? AND content IS NOT NULL ORDER BY name').all(p.id).map((d) => ({ ...d, steps: JSON.parse(d.steps) })),
 });
 export const listProjects = () => db.prepare('SELECT * FROM projects ORDER BY id').all().map(toProject);
@@ -112,6 +114,7 @@ export const saveProject = db.transaction((id, body) => {
     setStepFields(p.id, step, pickText(given, ['prompt', 'rules', 'skills']));
     if (given.built_in_skills !== undefined) setStepFields(p.id, step, { built_in_skills: given.built_in_skills ? 1 : 0 });
   }
+  saveAssistant(p.id, body.assistant ?? {});
   if (body.knowledge !== undefined && !Array.isArray(body.knowledge)) throw httpError(400, 'Invalid knowledge');
   for (const document of body.knowledge ?? []) setDocument(p.id, document);
   return getProject(p.id);
@@ -131,6 +134,14 @@ function setDocument(projectId, document) {
     if (content) db.prepare('INSERT INTO project_knowledge (project_id, kind, name, content, steps) VALUES (?, ?, ?, ?, ?)').run(projectId, kind, name, ...values);
   } else if (!content && row.draft === null) db.prepare('DELETE FROM project_knowledge WHERE id=?').run(row.id);
   else db.prepare('UPDATE project_knowledge SET content=?, steps=? WHERE id=?').run(...values, row.id);
+}
+function saveAssistant(projectId, body) {
+  const cur = db.prepare('SELECT * FROM project_assistant WHERE project_id=?').get(projectId);
+  const row = { prompt: '', rules: '', skills: '', ...cur, ...pickText(body, ['prompt', 'rules', 'skills']), project_id: projectId };
+  row.agent_id = body.agent_id !== undefined ? Number(body.agent_id) || 0 : cur?.agent_id ?? db.prepare(DEFAULT_AGENT).pluck().get();
+  if (!find('agents', row.agent_id)) throw httpError(400, 'Choose an AI agent for the assistant');
+  db.prepare(`INSERT INTO project_assistant (project_id, agent_id, prompt, rules, skills) VALUES (@project_id, @agent_id, @prompt, @rules, @skills)
+    ON CONFLICT DO UPDATE SET agent_id=excluded.agent_id, prompt=excluded.prompt, rules=excluded.rules, skills=excluded.skills`).run(row);
 }
 function setStepAgent(projectId, step, agentId) {
   if (!find('agents', agentId)) throw httpError(400, `Choose an AI agent for the ${STEP_NAMES[step]} step`);

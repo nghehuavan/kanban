@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { MulterError } from 'multer';
 import { WebSocketServer } from 'ws';
 import { UPLOAD_DIR, markInterrupted } from './db.js';
+import * as assistant from './assistant.js';
+import { ASSISTANT_RULES } from './assistant-cli.js';
 import { checkAgent, checkType } from './agent-check.js';
 import * as files from './files.js';
 import * as knowledge from './knowledge.js';
@@ -54,7 +56,7 @@ crud('/api/agents', settings.listAgents, settings.saveAgent, settings.deleteAgen
 route('post', '/api/agents/check', (id, body) => checkType(body.type));
 route('post', '/api/agents/test', (id, body) => settings.testSettings(body));
 route('post', '/api/agents/:id/check', (id) => checkAgent(id));
-crud('/api/projects', settings.listProjects, settings.saveProject, (id) => { knowledge.forget(id); tasks.deleteProject(id); });
+crud('/api/projects', settings.listProjects, settings.saveProject, (id) => { knowledge.forget(id); assistant.forget(id); tasks.deleteProject(id); });
 route('get', '/api/projects/:id/knowledge', knowledge.getKnowledge);
 route('post', '/api/projects/:id/knowledge/generate', knowledge.generate);
 route('post', '/api/projects/:id/knowledge/stop', knowledge.stop);
@@ -62,7 +64,7 @@ route('put', '/api/projects/:id/knowledge/:documentId', (id, body, req) => knowl
 route('delete', '/api/projects/:id/knowledge/:documentId/draft', (id, body, req) => knowledge.discardDraft(id, req.params.documentId));
 route('get', '/api/models/:type', (id, body, req) => settings.listModels(req.params.type));
 
-route('get', '/api/meta', () => ({ home: os.homedir(), step_rules: STEP_RULES, built_in_skills: BUILT_IN_SKILLS, research_prompt: knowledge.BUILT_IN_PROMPT, dev: process.env.KANBAN_DEV === '1' }));
+route('get', '/api/meta', () => ({ home: os.homedir(), step_rules: STEP_RULES, built_in_skills: BUILT_IN_SKILLS, research_prompt: knowledge.BUILT_IN_PROMPT, assistant_rules: ASSISTANT_RULES, dev: process.env.KANBAN_DEV === '1' }));
 route('get', '/api/fs/list', (id, body, req) => files.listFolders(String(req.query.path || ''), req.query.hidden === '1'));
 route('get', '/api/projects/:id/files', (id, body, req) => files.suggestFiles(settings.getProject(id).path, String(req.query.q || '')));
 
@@ -82,10 +84,17 @@ app.get('/api/tasks/:id/documents/:name', (req, res) => {
   const { step, version, content } = tasks.getDocument(Number(req.params.id), req.params.name, req.query.version && Number(req.query.version));
   res.attachment(`task-${Number(req.params.id)}-${step}-v${version}.md`).type('text/markdown').send(`${content}\n`);
 });
-route('delete', '/api/tasks/:id/messages/:messageId', (id, body, req) => tasks.deleteInput(id, Number(req.params.messageId)));
 route('post', '/api/tasks/:id/uploads', (id, body, req) => req.files.map(files.describeUpload),
   (req, res, next) => { tasks.getTask(Number(req.params.id)); next(); }, // refuse files for unknown tasks before writing them
   files.receiveUploads);
+
+route('get', '/api/projects/:id/assistant', assistant.listChats);
+route('post', '/api/projects/:id/assistant/messages', assistant.send);
+route('post', '/api/projects/:id/assistant/stop', assistant.stop);
+route('get', '/api/assistant/chats/:id', assistant.getChat);
+route('post', '/api/assistant/proposals/:id/apply', assistant.applyProposal);
+route('post', '/api/assistant/proposals/:id/dismiss', assistant.dismissProposal);
+app.all('/api/assistant/mcp', assistant.handleMcp); // for the CLI of the assistant, not for the page
 
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
@@ -102,8 +111,9 @@ const broadcast = (type) => (payload) => {
   const data = JSON.stringify({ type, payload });
   for (const c of wss.clients) if (c.readyState === 1) c.send(data);
 };
-for (const type of ['task', 'task_deleted', 'message', 'message_deleted', 'log_cleared', 'delta']) tasks.events.on(type, broadcast(type));
+for (const type of ['task', 'task_deleted', 'message', 'log_cleared', 'delta']) tasks.events.on(type, broadcast(type));
 knowledge.events.on('knowledge', broadcast('knowledge'));
+assistant.events.on('assistant', broadcast('assistant'));
 
 // ---------- Start and stop ----------
 server.on('error', (err) => {
@@ -112,12 +122,15 @@ server.on('error', (err) => {
 });
 server.listen(PORT, HOST, () => {
   markInterrupted();
+  assistant.markInterrupted();
+  assistant.setBoardUrl(`http://${['0.0.0.0', '::'].includes(HOST) ? '127.0.0.1' : HOST.includes(':') ? `[${HOST}]` : HOST}:${PORT}`);
   console.log(`AI Kanban is running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
 });
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, () => {
     tasks.stopAll();
     knowledge.stopAll();
+    assistant.stopAll();
     process.exit(0);
   });
 }

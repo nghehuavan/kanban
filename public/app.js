@@ -7,6 +7,7 @@ import { renderBoard } from './js/board.js';
 import { openProject, selectProject, loadTasks, isPickerOpen, closePicker } from './js/projects.js';
 import { openResearch, onResearch, syncResearch } from './js/research.js';
 import { closeTask, isTaskOpen, onEvent, syncTask } from './js/task.js';
+import { closeAssistant, isAssistantFocused, onAssistant, syncAssistant } from './js/assistant.js';
 
 paintIcons();
 $('#btn-agents').onclick = openAgents;
@@ -26,6 +27,7 @@ document.addEventListener('keydown', (e) => {
   if (isConfirmOpen()) answerConfirm(false);
   else if (isPickerOpen()) closePicker(null);
   else if (isModalOpen()) requestCloseModal();
+  else if (isAssistantFocused()) closeAssistant();
   else if (isTaskOpen()) { document.activeElement?.blur(); closeTask(); } // blur first so pending edits are saved
 });
 
@@ -36,7 +38,7 @@ function connect() {
     if (connectedBefore && S.dev) return location.reload(); // nodemon restarted the server after a change
     // Catch up on what happened while disconnected
     if (connectedBefore && currentProject()) { loadTasks().catch(() => {}); syncTask(); }
-    if (connectedBefore) syncResearch();
+    if (connectedBefore) { syncResearch(); syncAssistant(); }
     connectedBefore = true;
   };
   ws.onmessage = (e) => {
@@ -44,6 +46,7 @@ function connect() {
     if (type === 'task' && payload.project_id === S.projectId) { S.tasks.set(payload.id, payload); renderBoard(); }
     if (type === 'task_deleted' && S.tasks.delete(payload.id)) renderBoard();
     if (type === 'knowledge') return onResearch(payload);
+    if (type === 'assistant') return onAssistant(payload);
     onEvent(type, payload);
   };
   ws.onclose = () => setTimeout(connect, S.dev ? 300 : 1500);
@@ -52,6 +55,7 @@ function connect() {
 const [meta] = await Promise.all([api('GET', '/api/meta'), reloadAll()]);
 S.home = meta.home;
 S.stepRules = meta.step_rules;
+S.assistantRules = meta.assistant_rules;
 S.builtInSkills = meta.built_in_skills;
 S.researchPrompt = meta.research_prompt;
 S.dev = meta.dev;

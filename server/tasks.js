@@ -8,7 +8,7 @@ import { STEPS, actionsFor, buildPrompt, buildReply, decideOutcome, documentName
 import { runCli, killRun, killTree } from './runner.js';
 
 /**
- * Events: task, task_deleted, message, message_deleted, log_cleared, delta, and
+ * Events: task, task_deleted, message, log_cleared, delta, and
  * finished { taskId, step, state, verdict, runCount, answered } once per run. answered: the agent only answered, and the step stays as it was.
  * An automatic mode only needs to listen to "finished" and call nextStep, returnStep and runStep.
  */
@@ -164,14 +164,6 @@ function readInput(body) {
   return content || attachments.length ? { content: content || 'See the attached files.', attachments } : null;
 }
 const addInput = (taskId, step, input, replyTo) => input && addMessage(taskId, step, 'user', input.content, { attachments: input.attachments, replyTo });
-/** The user can remove feedback that no longer applies, so new sessions do not receive it */
-export function deleteInput(taskId, messageId) {
-  needTask(taskId);
-  notRunning(taskId);
-  const r = db.prepare("DELETE FROM messages WHERE id=? AND task_id=? AND role='user'").run(messageId, taskId);
-  if (!r.changes) throw httpError(404, 'Message not found');
-  events.emit('message_deleted', { task_id: taskId, id: messageId });
-}
 
 // ---------- Moving ----------
 function notRunning(taskId) {

@@ -11,8 +11,8 @@ function splitArgs(str = '') {
   return out;
 }
 
-/** Build the command line of an AI agent. stdin is the prompt to write to stdin, if any. */
-export function buildCommand(agent, { prompt, sessionId }) {
+/** Build the command line of an AI agent. more: arguments to pass on as they are. stdin is the prompt to write to stdin, if any. */
+export function buildCommand(agent, { prompt, sessionId, args: more = [] }) {
   const extra = splitArgs(agent.extra_args);
   const args = ['--output-format', 'stream-json', '--add-dir', UPLOAD_DIR];
   if (agent.model) args.push('--model', agent.model);
@@ -26,10 +26,10 @@ export function buildCommand(agent, { prompt, sessionId }) {
     // Settings, hooks and permission rules still load, because they may protect files.
     if (agent.lean) args.push('--strict-mcp-config', '--disable-slash-commands');
     if (sessionId) args.push('--resume', sessionId);
-    return { cmd: agent.command, args: ['-p', '--verbose', ...args, ...extra], stdin: prompt };
+    return { cmd: agent.command, args: ['-p', '--verbose', ...args, ...extra, ...more], stdin: prompt };
   }
   if (sessionId) args.push('--conversation', sessionId);
-  return { cmd: agent.command, args: [...args, ...extra, '-p', prompt.startsWith('-') ? ` ${prompt}` : prompt] };
+  return { cmd: agent.command, args: [...args, ...extra, ...more, '-p', prompt.startsWith('-') ? ` ${prompt}` : prompt] };
 }
 
 const IS_WINDOWS = process.platform === 'win32';
@@ -128,8 +128,8 @@ const PARSERS = {
  * and sessionLost: true when the session to continue does not exist any more.
  * hooks: onSession(id), onText(content), onTool(description), onDelta(key, text)
  */
-export function runCli(agent, { prompt, sessionId, cwd }, hooks) {
-  const { cmd, args, stdin } = buildCommand(agent, { prompt, sessionId });
+export function runCli(agent, { prompt, sessionId, cwd, args: more }, hooks) {
+  const { cmd, args, stdin } = buildCommand(agent, { prompt, sessionId, args: more });
   const failed = (err) => ({
     texts: [], denials: [], asked: false, missing: err.code === 'ENOENT',
     cliError: { ENOENT: `Command "${cmd}" not found. Check the command in AI Agents.`, E2BIG: 'The prompt is too long for this CLI. Shorten the skills, or a Claude agent.' }[err.code] || err.message,
